@@ -1,0 +1,36 @@
+{
+    "name": "vennacor/php-metrics",
+    "description": "Prometheus metrics for PHP, stored in shared Redis so every worker and app reports the same totals",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "ext-mbstring": "*",
+        "promphp/prometheus_client_php": "^2.15"
+    },
+    "require-dev": {
+        "ext-pcntl": "*",
+        "laravel/pint": "^1.30",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.0|^12.0",
+        "predis/predis": "^3.8.1"
+    },
+    "suggest": {
+        "ext-redis": "Use phpredis as the Redis client (recommended for production)",
+        "predis/predis": "Use Predis as the Redis client",
+        "ext-apcu": "Cache metric definitions in shared memory",
+        "phpunit/phpunit": "Required for the Metrics::fake() assertions"
+    },
+    "autoload": {
+        "psr-4": {
+            "Vennacor\\Metrics\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Vennacor\\Metrics\\Tests\\": "tests/"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

@@ -1,0 +1,26 @@
+services:
+  php:
+    build:
+      context: .
+      args:
+        PHP: ${PHP:-8.2}
+    volumes:
+      - .:/app
+    environment:
+      REDIS_CLUSTER: redis-cluster:7000
+    depends_on:
+      redis:
+        condition: service_started
+      redis-cluster:
+        condition: service_healthy
+  redis:
+    image: redis:7-alpine
+  redis-cluster:
+    image: redis:7-alpine
+    volumes:
+      - ./tests/redis-cluster.sh:/redis-cluster.sh:ro
+    entrypoint: /redis-cluster.sh
+    healthcheck:
+      test: redis-cli -p 7000 cluster info | grep -q cluster_state:ok
+      interval: 1s
+      retries: 30
