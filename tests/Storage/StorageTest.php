@@ -1,0 +1,283 @@
+<?php
+
+namespace Vennacor\Metrics\Tests\Storage;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use Prometheus\Counter;
+use Prometheus\Gauge;
+use Prometheus\Histogram;
+use Prometheus\RenderTextFormat;
+use Prometheus\Storage\Adapter;
+use Vennacor\Metrics\Definition;
+use Vennacor\Metrics\Storage\Storage;
+use Vennacor\Metrics\Storage\StorageFactory;
+use Vennacor\Metrics\Tests\TestCase;
+
+class StorageTest extends TestCase
+{
+    public static function clients(): array
+    {
+        return [['phpredis'], ['predis']];
+    }
+
+    private function storage(string $client): Storage
+    {
+        return StorageFactory::make($this->client($client, 'app_database_'), 'metrics:');
+    }
+
+    private function counter(): array
+    {
+        return Definition::make(Counter::TYPE, 'ns', 'c', 'help', ['a'], [])->data(['x'], 1) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT];
+    }
+
+    private function gaugeData(): array
+    {
+        return Definition::make(Gauge::TYPE, 'ns', 'g', 'help', ['a'], ['env' => 'production'])->data([], 0);
+    }
+
+    private function gaugeSamples(Storage $storage): array
+    {
+        $families = array_values(array_filter($storage->collect(), fn ($f) => $f->getName() === 'ns_g'));
+
+        return $families === [] ? [] : array_map(fn ($s) => [$s->getLabelValues(), $s->getValue()], $families[0]->getSamples());
+    }
+
+    #[DataProvider('clients')]
+    public function test_counter_increments_render_once_with_prefixed_connection(string $client): void
+    {
+        $storage = $this->storage($client);
+        foreach (range(1, 3) as $_) {
+            $storage->updateCounter($this->counter());
+        }
+
+        $families = $storage->collect();
+        $this->assertCount(1, $families);
+        $this->assertSame('ns_c', $families[0]->getName());
+        $this->assertCount(1, $families[0]->getSamples());
+        $this->assertEquals(3, $families[0]->getSamples()[0]->getValue());
+    }
+
+    #[DataProvider('clients')]
+    public function test_collect_skips_summaries_and_keys(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $storage->updateCounter($this->counter());
+        $connection->config('RESETSTAT');
+
+        $this->assertCount(1, $storage->collect());
+        $this->assertStringNotContainsString('cmdstat_keys', json_encode($connection->info('commandstats')));
+    }
+
+    #[DataProvider('clients')]
+    public function test_replace_gauge_drops_series_not_in_new_rows(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->replaceGauge($this->gaugeData(), [[['a', 'production'], 1.0], [['b', 'production'], 2.0]]);
+        $storage->replaceGauge($this->gaugeData(), [[['a', 'production'], 5.0]]);
+
+        $this->assertEquals([[['a', 'production'], 5.0]], $this->gaugeSamples($storage));
+    }
+
+    #[DataProvider('clients')]
+    public function test_replace_gauge_with_no_rows_leaves_family_without_samples(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->replaceGauge($this->gaugeData(), [[['a', 'production'], 1.0]]);
+        $storage->replaceGauge($this->gaugeData(), []);
+
+        $this->assertSame([], $this->gaugeSamples($storage));
+    }
+
+    #[DataProvider('clients')]
+    public function test_pipeline_applies_all_writes(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->pipeline(function () use ($storage) {
+            foreach (range(1, 10) as $_) {
+                $storage->updateCounter($this->counter());
+            }
+        });
+
+        $this->assertEquals(10, $storage->collect()[0]->getSamples()[0]->getValue());
+    }
+
+    #[DataProvider('clients')]
+    public function test_concurrent_processes_lose_no_increments(string $client): void
+    {
+        $pids = [];
+        foreach (range(1, 4) as $_) {
+            $pid = pcntl_fork();
+            if ($pid === 0) {
+                $storage = $this->storage($client);
+                foreach (range(1, 250) as $__) {
+                    $storage->updateCounter($this->counter());
+                }
+                exit(0);
+            }
+            $pids[] = $pid;
+        }
+        foreach ($pids as $pid) {
+            pcntl_waitpid($pid, $status);
+            $this->assertSame(0, pcntl_wexitstatus($status));
+        }
+
+        $this->assertEquals(1000, $this->storage($client)->collect()[0]->getSamples()[0]->getValue());
+    }
+
+    #[DataProvider('clients')]
+    public function test_wipe_storage_removes_only_prefixed_keys(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $storage->updateCounter($this->counter());
+        $connection->set('other', '1');
+
+        $storage->wipeStorage();
+
+        $this->assertSame([], $storage->collect());
+        $this->assertEquals(1, $connection->exists('other'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_forget_removes_one_metric_and_its_key_set_entry(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $storage->updateCounter($this->counter());
+        $storage->updateGauge($this->gaugeData() + ['command' => Adapter::COMMAND_SET]);
+
+        $storage->forget('ns_c');
+
+        $this->assertSame(['ns_g'], array_map(fn ($f) => $f->getName(), $storage->collect()));
+        $this->assertSame([], $connection->smembers('{metrics:}'.Counter::TYPE.'_METRIC_KEYS'));
+    }
+
+    private function counterAt(string $label, string $name = 'c'): array
+    {
+        return Definition::make(Counter::TYPE, 'ns', $name, 'help', ['a'], [])->data([$label], 1) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT];
+    }
+
+    #[DataProvider('clients')]
+    public function test_write_caps_new_label_sets(string $client): void
+    {
+        $storage = $this->storage($client);
+
+        $this->assertSame(1, $storage->write($this->counterAt('a'), 2, 100));
+        $this->assertSame(1, $storage->write($this->counterAt('b'), 2, 100));
+        $this->assertSame(0, $storage->write($this->counterAt('c'), 2, 100));
+        $this->assertSame(1, $storage->write($this->counterAt('a'), 2, 100));
+        $this->assertSame(1, $storage->write($this->counterAt('c', 'other'), 2, 100));
+        $this->assertSame(1, $storage->write($this->counterAt('d'), 0, 100));
+
+        $rendered = (new RenderTextFormat)->render($storage->collect());
+        $this->assertStringContainsString('ns_c{a="a"} 2', $rendered);
+        $this->assertStringNotContainsString('ns_c{a="c"}', $rendered);
+    }
+
+    #[DataProvider('clients')]
+    public function test_pipeline_returns_each_write_result(string $client): void
+    {
+        $storage = $this->storage($client);
+
+        $this->assertSame([1, 1, 0], $storage->pipeline(fn () => [
+            $storage->write($this->counterAt('a'), 1, 100),
+            $storage->write($this->counterAt('a'), 1, 100),
+            $storage->write($this->counterAt('b'), 1, 100),
+        ]));
+        $this->assertStringContainsString('ns_c{a="a"} 2', (new RenderTextFormat)->render($storage->collect()));
+    }
+
+    #[DataProvider('clients')]
+    public function test_stored_series_keep_updating_and_prune_frees_their_slot(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->write($this->counterAt('old'), 1, 100);
+
+        $this->assertSame(0, $storage->write($this->counterAt('new'), 1, 10_000_000));
+        $this->assertSame(1, $storage->write($this->counterAt('old'), 1, 10_000_000));
+
+        $storage->write($this->counterAt('old'), 1, 100);
+        $storage->prune(1000);
+        $this->assertSame(1, $storage->write($this->counterAt('new'), 1, 10_000_000));
+    }
+
+    #[DataProvider('clients')]
+    public function test_forget_and_wipe_reset_the_series_count(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->write($this->counterAt('a'), 1, 100);
+
+        $storage->forget('ns_c');
+        $this->assertSame(1, $storage->write($this->counterAt('b'), 1, 100));
+
+        $connection = $this->client($client, 'app_database_');
+        $connection->set('{metrics:}otlp_start', '1');
+        $connection->set('other', '1');
+        $storage->write(Definition::make(Histogram::TYPE, 'ns', 'h', 'help', [], [], [1])->data([], 0.5), 1, 100);
+        $storage->replaceGauge($this->gaugeData(), [[['a', 'production'], 1.0]]);
+        $storage->wipeStorage();
+        $this->assertSame([], $connection->keys('*metrics:*'));
+        $this->assertEquals(1, $connection->exists('other'));
+        $this->assertSame(1, $storage->write($this->counterAt('c'), 1, 100));
+    }
+
+    private function write(Storage $storage, string $label, int $now): void
+    {
+        $storage->write($this->counterAt($label), 0, $now);
+        $storage->write(Definition::make(Histogram::TYPE, 'ns', 'h', 'help', ['a'], [], [0.1, 1])->data([$label], 0.5), 0, $now);
+    }
+
+    #[DataProvider('clients')]
+    public function test_prune_removes_series_not_written_since(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $this->write($storage, 'old', 100);
+        $this->write($storage, 'new', 100);
+        $this->write($storage, 'new', 200);
+
+        $this->assertSame(2, $storage->prune(150));
+
+        $rendered = (new RenderTextFormat)->render($storage->collect());
+        $this->assertStringNotContainsString('old', $rendered);
+        $this->assertStringContainsString('ns_c{a="new"} 2', $rendered);
+        $this->assertStringContainsString('ns_h_count{a="new"} 2', $rendered);
+        $this->assertCount(3, $connection->hkeys('{metrics:}:histogram:ns_h'));
+        $this->assertSame(0, $storage->prune(150));
+    }
+
+    #[DataProvider('clients')]
+    public function test_prune_deletes_large_hashes_in_batches(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $storage->pipeline(function () use ($storage) {
+            foreach (range(1, 500) as $i) {
+                $this->write($storage, "old{$i}", 100);
+            }
+        });
+        $this->write($storage, 'new', 200);
+
+        $this->assertSame(1000, $storage->prune(150));
+
+        $this->assertCount(3, $connection->hkeys('{metrics:}:histogram:ns_h'));
+        $this->assertCount(2, $connection->hkeys('{metrics:}:counter:ns_c'));
+        $this->assertSame(['["new"]'], $connection->zrange('{metrics:}series:ns_c', 0, -1));
+    }
+
+    #[DataProvider('clients')]
+    public function test_prune_drops_emptied_metrics_and_keeps_scheduled_gauges(string $client): void
+    {
+        $connection = $this->client($client, 'app_database_');
+        $storage = StorageFactory::make($connection, 'metrics:');
+        $this->write($storage, 'old', 100);
+        $storage->replaceGauge($this->gaugeData(), [[['a', 'production'], 1.0]]);
+
+        $this->assertSame(2, $storage->prune(150));
+
+        $this->assertSame(['ns_g'], array_map(fn ($f) => $f->getName(), $storage->collect()));
+        $this->assertSame([], $connection->smembers('{metrics:}'.Counter::TYPE.'_METRIC_KEYS'));
+        $this->assertSame([], $connection->smembers('{metrics:}'.Histogram::TYPE.'_METRIC_KEYS'));
+    }
+}
