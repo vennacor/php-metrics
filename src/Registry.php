@@ -40,7 +40,18 @@ final class Registry
         };
         $recorder = new DirectRecorder($storage, $guard, $settings);
 
-        return new self($settings->buffer ? new BufferedRecorder($recorder) : $recorder, $guard, $settings, $storage);
+        $registry = new self($settings->buffer ? new BufferedRecorder($recorder) : $recorder, $guard, $settings, $storage);
+
+        if ($settings->buffer) {
+            register_shutdown_function(function () use ($registry) {
+                try {
+                    $registry->flush();
+                } catch (\Throwable) {
+                }
+            });
+        }
+
+        return $registry;
     }
 
     /** @param  list<string>  $labels */
