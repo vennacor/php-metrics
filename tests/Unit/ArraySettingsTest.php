@@ -1,0 +1,72 @@
+<?php
+
+namespace Vennacor\Metrics\Tests\Unit;
+
+use Vennacor\Metrics\ArraySettings;
+use Vennacor\Metrics\Tests\TestCase;
+
+class ArraySettingsTest extends TestCase
+{
+    private const BASE = ['namespace' => 'app', 'prefix' => 'app_metrics_'];
+
+    public function test_defaults(): void
+    {
+        $s = new ArraySettings(self::BASE);
+        $this->assertSame([], $s->defaultLabels());
+        $this->assertNull($s->histogramBuckets());
+        $this->assertNull($s->buckets('x'));
+        $this->assertSame(1000, $s->seriesLimit('x'));
+        $this->assertFalse($s->strict());
+        $this->assertFalse($s->buffer);
+        $this->assertEqualsWithDelta(time(), $s->now(), 1);
+    }
+
+    public function test_overrides(): void
+    {
+        $s = new ArraySettings(self::BASE + [
+            'buckets' => ['x' => [1, 2]], 'histogram_buckets' => [5], 'max_series' => 7,
+            'series_limits' => ['x' => 9], 'strict' => true, 'buffer' => true, 'clock' => fn () => 42,
+        ]);
+        $this->assertSame([1, 2], $s->buckets('x'));
+        $this->assertSame([5], $s->histogramBuckets());
+        $this->assertSame(9, $s->seriesLimit('x'));
+        $this->assertSame(7, $s->seriesLimit('y'));
+        $this->assertSame(42, $s->now());
+        $this->assertTrue($s->strict());
+        $this->assertTrue($s->buffer);
+    }
+
+    public function test_missing_required_keys_throw(): void
+    {
+        foreach (['namespace', 'prefix'] as $key) {
+            $config = self::BASE;
+            unset($config[$key]);
+            try {
+                new ArraySettings($config);
+                $this->fail();
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString("[{$key}]", $e->getMessage());
+            }
+        }
+    }
+
+    public function test_unknown_key_is_named(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('[max_serie]');
+        new ArraySettings(self::BASE + ['max_serie' => 5]);
+    }
+
+    public function test_invalid_namespace_is_rejected_at_boot(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('[my-app]');
+        new ArraySettings(['namespace' => 'my-app', 'prefix' => 'x']);
+    }
+
+    public function test_report_swallows_what_the_callback_throws(): void
+    {
+        (new ArraySettings(self::BASE + ['report' => fn () => throw new \LogicException('reporter broke')]))->report(new \RuntimeException('x'));
+        $this->addToAssertionCount(1);
+    }
+}
