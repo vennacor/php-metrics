@@ -49,9 +49,14 @@ final class ArraySettings implements Settings
             }
         }
 
-        foreach (['max_series' => $config['max_series'] ?? 0, 'series_limits' => $config['series_limits'] ?? []] as $key => $limits) {
-            foreach ((array) $limits as $limit) {
-                if (filter_var($limit, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) === false) {
+        $limits = $config['series_limits'] ?? [];
+        if (! is_array($limits)) {
+            throw new \InvalidArgumentException('Metrics setting [series_limits] must be an array.');
+        }
+
+        foreach (['max_series' => [$config['max_series'] ?? null], 'series_limits' => $limits] as $key => $values) {
+            foreach ($values as $limit) {
+                if ($limit !== null && (is_bool($limit) || filter_var($limit, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) === false)) {
                     throw new \InvalidArgumentException("Metrics setting [{$key}] must be a whole number, 0 or more.");
                 }
             }

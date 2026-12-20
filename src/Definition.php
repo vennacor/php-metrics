@@ -119,31 +119,37 @@ final class Definition
     /** @internal @return list<array{0: list<string>, 1: float}> */
     public function rows(mixed $result): array
     {
-        if (is_numeric($result) && is_finite((float) $result)) {
-            return [[$this->labelValues([]), (float) $result]];
+        $finite = fn (mixed $value): float => is_finite((float) $value)
+            ? (float) $value
+            : throw new MetricsException("Gauge [{$this->name}] cannot record a value that is not finite.");
+
+        if (is_numeric($result)) {
+            return [[$this->labelValues([]), $finite($result)]];
         }
 
         if (! is_array($result)) {
             throw new MetricsException("Gauge [{$this->name}] callback must return a number or a list of [value, labels] rows.");
         }
 
-        return array_map(function ($row) {
-            if (! is_array($row) || ! isset($row[0]) || ! is_numeric($row[0]) || ! is_finite((float) $row[0]) || ! is_array($row[1] ?? [])) {
+        return array_map(function ($row) use ($finite) {
+            if (! is_array($row) || ! isset($row[0]) || ! is_numeric($row[0]) || ! is_array($row[1] ?? [])) {
                 throw new MetricsException("Gauge [{$this->name}] callback returned an invalid row.");
             }
 
-            return [$this->labelValues($row[1] ?? []), (float) $row[0]];
+            return [$this->labelValues($row[1] ?? []), $finite($row[0])];
         }, array_values($result));
     }
 
     /** @internal */
     public static function cast(mixed $value): string
     {
-        return match (true) {
-            $value instanceof \BackedEnum => (string) $value->value,
+        $value = match (true) {
+            $value instanceof \BackedEnum => $value->value,
             is_bool($value) => $value ? 'true' : 'false',
             ! is_null($value) && ! is_scalar($value) && ! $value instanceof \Stringable => throw new MetricsException('Label values must be scalar, null, Stringable or a BackedEnum, got '.get_debug_type($value).'.'),
-            default => mb_substr(mb_scrub((string) $value, 'UTF-8'), 0, self::MAX_LABEL_VALUE_LENGTH, 'UTF-8'),
+            default => $value,
         };
+
+        return mb_substr(mb_scrub((string) $value, 'UTF-8'), 0, self::MAX_LABEL_VALUE_LENGTH, 'UTF-8');
     }
 }

@@ -186,6 +186,11 @@ class DefinitionTest extends TestCase
         $this->assertSame(str_repeat('a', 200), Definition::cast(str_repeat('a', 200)));
     }
 
+    public function test_enum_label_values_are_scrubbed_too(): void
+    {
+        $this->assertTrue(mb_check_encoding(Definition::cast(Flavor::Broken), 'UTF-8'));
+    }
+
     public function test_non_finite_buckets_throw(): void
     {
         foreach ([[1, INF], [NAN]] as $buckets) {
@@ -205,8 +210,8 @@ class DefinitionTest extends TestCase
             try {
                 $gauge->rows($bad);
                 $this->fail('expected MetricsException');
-            } catch (MetricsException) {
-                $this->addToAssertionCount(1);
+            } catch (MetricsException $e) {
+                $this->assertStringContainsString('not finite', $e->getMessage());
             }
         }
     }

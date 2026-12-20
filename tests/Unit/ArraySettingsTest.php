@@ -110,7 +110,7 @@ class ArraySettingsTest extends TestCase
 
     public function test_series_limits_must_be_whole_numbers(): void
     {
-        foreach ([['max_series' => 'oops'], ['max_series' => -1], ['series_limits' => ['x' => 'many']]] as $config) {
+        foreach ([['max_series' => 'oops'], ['max_series' => -1], ['max_series' => []], ['max_series' => [5]], ['max_series' => true], ['series_limits' => ['x' => 'many']], ['series_limits' => 5]] as $config) {
             try {
                 new ArraySettings(self::BASE + $config);
                 $this->fail('not thrown for '.json_encode($config));
@@ -121,5 +121,6 @@ class ArraySettingsTest extends TestCase
 
         $this->assertSame(50, (new ArraySettings(self::BASE + ['max_series' => '50']))->seriesLimit('x'));
         $this->assertSame(0, (new ArraySettings(self::BASE + ['series_limits' => ['x' => 0]]))->seriesLimit('x'));
+        $this->assertSame(7, (new ArraySettings(self::BASE + ['max_series' => 7, 'series_limits' => ['x' => null]]))->seriesLimit('x'));
     }
 }
