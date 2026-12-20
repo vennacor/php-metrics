@@ -1,3 +1,251 @@
 # php-metrics
 
-Prometheus metrics for PHP, stored in shared Redis so every worker and app reports the same totals.
+[![tests](https://github.com/vennacor/php-metrics/actions/workflows/tests.yml/badge.svg)](https://github.com/vennacor/php-metrics/actions/workflows/tests.yml)
+
+Records Prometheus metrics from plain PHP into a shared Redis using [promphp/prometheus_client_php](https://github.com/PromPHP/prometheus_client_php). Every PHP-FPM worker, cron script and app writes to the same Redis, and one `/metrics` response exposes the totals. It needs no framework. [laravel-metrics](https://github.com/vennacor/laravel-metrics) and django-metrics share its Redis layout, so apps built on any of them can write to the same series.
+
+## Requirements
+
+- PHP 8.2+ with `ext-mbstring`
+- phpredis or Predis 3.8.1 or later
+- Redis 4.0 or later, or Valkey; single-node or Redis Cluster
+- Optional: `ext-apcu`, see [Errors](#errors)
+
+## Installation
+
+Until the package is on Packagist, add the repository to your `composer.json`:
+
+```json
+"repositories": [
+    {"type": "vcs", "url": "https://github.com/vennacor/php-metrics"}
+]
+```
+
+Then:
+
+```bash
+composer require vennacor/php-metrics
+```
+
+Install either `ext-redis` or `predis/predis`; the package requires neither.
+
+## Quick start
+
+```php
+use Vennacor\Metrics\Registry;
+
+$metrics = Registry::connect($redis, [
+    'namespace' => 'shop',
+    'prefix' => 'shop_metrics_',
+    'default_labels' => ['environment' => 'production', 'app' => 'portal'],
+    'report' => fn (\Throwable $e) => \Sentry\captureException($e),
+]);
+
+$metrics->counter('orders_total', 'Orders by state', ['state']);
+$metrics->inc('orders_total', ['state' => 'cart_started']);
+
+echo $metrics->render();
+```
+
+`$redis` is a `\Redis`, `\RedisCluster` or `Predis\Client`, or a closure that returns one. With a closure the connection opens on the first write, so a request that records nothing never touches Redis.
+
+`render()` returns the Prometheus text for everything stored under the prefix, including metrics this process never defined:
+
+```
+shop_orders_total{state="cart_started",environment="production",app="portal"} 1
+```
+
+There is no facade and no static accessor. Keep the `Registry` wherever you keep your other services.
+
+## Configuration
+
+Passed as the second argument of `Registry::connect()`. Only `namespace` and `prefix` are required. Unknown keys throw `InvalidArgumentException`, so a typo fails at boot.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `namespace` | required | prefix of exported names, `<namespace>_<name>` |
+| `prefix` | required | Redis key prefix; apps sharing series use the same value |
+| `default_labels` | `[]` | appended to every metric's labels |
+| `buffer` | `false` | buffer writes in memory; see [Buffering](#buffering) |
+| `histogram_buckets` | `null` | default buckets; `null` means promphp's defaults |
+| `buckets` | `[]` | buckets per metric name; wins over the `histogram()` argument |
+| `max_series` | `1000` | series limit per metric; `0` turns it off |
+| `series_limits` | `[]` | series limit per metric name, falling back to `max_series` |
+| `strict` | `false` | throw `MetricsException` on definition and label errors instead of reporting them |
+| `report` | writes the message with `error_log()` | called with a `\Throwable` for reported errors; must not throw, and anything it throws is swallowed |
+| `clock` | `time(...)` | returns the current Unix time |
+
+Exported names are `<namespace>_<name>`. Counters get no `_total` suffix, which keeps output compatible with spatie/promphp. `default_labels` are appended after each metric's own labels.
+
+Use one prefix per PHP process. The storage keeps the Redis prefix in a static, so two registries with different prefixes in one process share the last one set.
+
+The Redis client must not use a phpredis `serializer` or `compression` option; they corrupt the values promphp stores. Use a dedicated Redis connection with short timeouts so a slow Redis cannot hold up a request.
+
+For Redis Cluster, pass a `\RedisCluster` or a Predis client configured for the cluster. Keys are named `{<prefix>}...`, with any braces removed from the prefix and `metrics` used for an empty one, so all metrics under a prefix hash to one slot: the cluster gives failover, not sharding of metrics.
+
+Changing labels:
+
+- Adding or removing a label needs nothing. Old series stop updating and are rendered as `# Error` comments, so Prometheus treats them as stale. Call `forget('name')` after the old workers are gone to clear the comments.
+- Renaming or reordering labels keeps the same number of values, so old series render under the new names with old values. Call `forget('name')` right after the rollout, or rename by adding the new label in one deploy and removing the old one in the next.
+- Changing a metric's type under the same name exports it twice, which Prometheus rejects. Forget the metric after the rollout.
+- Changing `default_labels` affects every metric; use `wipe()`.
+
+## Defining metrics
+
+Define metrics on every request or process that records them, after `connect()`:
+
+```php
+$metrics->counter('orders_total', 'Orders placed', ['channel']);
+$metrics->gauge('queue_depth', 'Jobs waiting', ['queue']);
+$metrics->histogram('checkout_seconds', 'Checkout duration', ['method'], [0.1, 0.5, 1, 5]);
+```
+
+Arguments are `name`, `help`, `labels`; `histogram()` takes optional buckets as the fourth argument, falling back to `histogram_buckets`. Buckets set for the metric's name in `buckets` win over both.
+
+Each call returns a `Definition`. `definition($name)` and `definitions()` return what has been defined in this process.
+
+## Recording
+
+```php
+$metrics->inc('orders_total', ['channel' => 'web']);
+$metrics->inc('orders_total', ['channel' => 'api'], by: 5);
+
+$metrics->set('queue_depth', 42, ['queue' => 'default']);
+$metrics->inc('queue_depth', ['queue' => 'default']);   // inc works on counters and gauges, dec on gauges
+$metrics->dec('queue_depth', ['queue' => 'default']);
+
+$metrics->observe('checkout_seconds', 0.42, ['method' => 'card']);
+
+$result = $metrics->time('checkout_seconds', fn () => $checkout->run(), ['method' => 'card']);
+```
+
+`time()` returns the callback's result. If the callback throws, the duration is still observed and the exception is rethrown.
+
+Label values are cast to strings: `true`/`false`, `''` for `null`, `->value` for backed enums.
+
+### Errors
+
+Definition and label errors (unknown metric, missing or unknown label, wrong type, negative counter increment) throw `MetricsException` when `strict` is on and when faked. Otherwise they are reported once per message per hour and the call is dropped.
+
+Redis failures never throw from recording calls or `flush()`. The first is reported, then recording pauses for 30 seconds. `render()`, `prune()`, `forget()` and `wipe()` do throw when Redis is down.
+
+With the [APCu](https://www.php.net/apcu) extension enabled, the pause and the once-per-message reporting are shared by all PHP-FPM workers on a server. Without it they are kept per process, and since PHP-FPM discards in-process state after each request, every request during a Redis outage waits for the connection timeout and reports the failure again. Install APCu on PHP-FPM servers, and keep the connection timeouts short either way.
+
+### Series limit
+
+Each metric stores at most `max_series` label combinations (1000 by default) in Redis. Past the limit, new combinations are dropped and reported like the errors above, while existing ones keep updating. This stops a label filled with user IDs or URLs from growing the shared Redis without bound. `forget()` resets the count.
+
+Combinations already stored always keep updating. Series that stopped updating hold their slot until [`prune()`](#pruning) removes them. A dropped combination is remembered for a minute per process, so writes to it skip Redis.
+
+`series_limits` sets the limit per metric name and falls back to `max_series`. The check runs in the same Redis script as the write, so it costs no extra round trip. The script also records when the combination was last written, which `prune()` uses. `replace()` rows are not limited, because each call replaces the gauge's whole series set.
+
+## Gauges from a cron script
+
+A gauge whose values come from somewhere else, such as a queue length or a count of rows in a table, is written by a script you run on a schedule. `set()` writes one series:
+
+```php
+$metrics->gauge('queue_depth', 'Jobs waiting', ['queue']);
+$metrics->set('queue_depth', 42, ['queue' => 'default']);
+```
+
+`replace()` replaces the gauge's whole series set, for a gauge whose label values come and go. `$rows` is a list of `[value, labels]`:
+
+```php
+$metrics->gauge('jobs_by_state', 'Jobs by state', ['state']);
+$metrics->replace('jobs_by_state', [
+    [12, ['state' => 'pending']],
+    [3, ['state' => 'running']],
+]);
+```
+
+A state missing from the rows disappears. Invalid rows follow the same policy as other recording calls: they throw when strict or faked, otherwise they are reported and the whole replacement is dropped, never a partial one.
+
+## Buffering
+
+By default every call writes to Redis immediately. Set `'buffer' => true` to aggregate in memory and write in one flush, a single pipeline (one command per series on a phpredis cluster connection). The buffer flushes:
+
+- at PHP shutdown, through a shutdown function that `connect()` registers
+- automatically every 1000 buffered entries
+- when you call `flush()`
+
+A long-running process, such as a queue worker or a daemon, does not shut down between units of work. Call `$metrics->flush()` at the end of each one.
+
+The package does not call `fastcgi_finish_request()`. If you want the flush to happen after the response is sent, call it yourself before shutdown.
+
+A process that crashes loses its unflushed values. That is the trade-off for fewer Redis round trips.
+
+## Serving /metrics
+
+`render()` returns the exposition text. Serve it with the Prometheus content type:
+
+```php
+<?php
+
+require __DIR__.'/vendor/autoload.php';
+
+$metrics = require __DIR__.'/metrics.php';
+
+header('Content-Type: text/plain; version=0.0.4; charset=utf-8');
+echo $metrics->render();
+```
+
+The package does not authorize requests. Restrict access to Prometheus yourself, for example by IP in the web server or with a token check before `render()`.
+
+## Pruning
+
+`prune(int $olderThanSeconds)` deletes series not written in that many seconds, such as removed routes or queues, and metrics left with no series. It returns the number of series deleted. Run it daily from cron:
+
+```php
+$deleted = $metrics->prune(90 * 86400);
+```
+
+Keep the window longer than your least frequent writes: a gauge set once and then left alone, such as the last success of a quarterly task, is pruned too. Gauges written with `replace()` are not, since each call replaces their series.
+
+`forget('name')` deletes one stored metric by its short name, without the namespace, and returns whether it existed. `wipe()` deletes every metric under the prefix.
+
+## Sharing series between apps
+
+Two apps write to the same series when they use the same:
+
+- `namespace`
+- `prefix`
+- label names for the metric, in the same order
+- default label names
+- buckets, for a histogram
+- series limits, for the metric
+
+Each app defines the metrics it writes. For a metric both apps write, such as `orders_total{state}`, each app increments its own states and Prometheus sees one metric.
+
+Every app must use the same default label names for a shared metric. If they differ, mismatched series render as `# Error` comment lines, and if one app has no labels at all its writes can make the other's series render without labels. Default label values can differ, which is how an `app` label tells the apps apart.
+
+`wipe()` clears every app on the prefix. Use a different prefix for metrics that should stay separate.
+
+## Testing
+
+`fake()` records calls in memory instead of Redis, turns `strict` on, and returns the fake. The assertions need PHPUnit:
+
+```php
+$metrics->fake();
+$metrics->counter('orders_total', 'Orders placed', ['channel']);
+
+$checkout->run();
+
+$metrics->assertIncremented('orders_total', ['channel' => 'web']);
+$metrics->assertIncremented('orders_total', ['channel' => 'web'], by: 1);
+```
+
+Available assertions: `assertIncremented($name, $labels = null, $by = null)`, `assertSet($name, $value, $labels = null)`, `assertObserved($name, $labels = null, $times = null)` and `assertNothingRecorded()`. Label arguments match as a subset. Metrics must be defined before asserting. `replace()` rows count as `assertSet()` calls.
+
+## Versioning
+
+Releases follow [semantic versioning](https://semver.org/). Besides the PHP API, the Redis key layout and the exported text are public API: changing them breaks apps that share series, so it only happens in a major release. Each release's changes are in [CHANGELOG.md](CHANGELOG.md).
+
+| php-metrics | PHP |
+| --- | --- |
+| 1.x | 8.2 to 8.5 |
+
+Support for a PHP version is dropped only in a major release.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -19,7 +19,7 @@
         "ext-redis": "Use phpredis as the Redis client (recommended for production)",
         "predis/predis": "Use Predis as the Redis client",
         "ext-apcu": "Cache metric definitions in shared memory",
-        "phpunit/phpunit": "Required for the Metrics::fake() assertions"
+        "phpunit/phpunit": "Required for the Registry::fake() assertions"
     },
     "autoload": {
         "psr-4": {
