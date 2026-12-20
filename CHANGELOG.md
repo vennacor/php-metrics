@@ -13,4 +13,5 @@
 - A per-metric series limit, checked in the same Redis script as the write.
 - Error reporting through a `report` callback, with a pause after Redis failures shared across PHP-FPM workers when APCu is enabled.
 - `fake()` and the `assertIncremented()`, `assertSet()`, `assertObserved()` and `assertNothingRecorded()` assertions.
+- Validation of `default_labels`, `report` and `clock` when `connect()` is called, so a bad value fails at boot.
 - Phpredis, Predis and Redis Cluster support, with the same Redis layout as laravel-metrics and django-metrics.

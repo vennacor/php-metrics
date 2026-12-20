@@ -2,6 +2,15 @@
     "name": "vennacor/php-metrics",
     "description": "Prometheus metrics for PHP, stored in shared Redis so every worker and app reports the same totals",
     "type": "library",
+    "keywords": ["prometheus", "metrics", "redis", "monitoring", "observability"],
+    "homepage": "https://github.com/vennacor/php-metrics",
+    "authors": [
+        {"name": "Vennacor LLC", "homepage": "https://vennacor.com"}
+    ],
+    "support": {
+        "issues": "https://github.com/vennacor/php-metrics/issues",
+        "source": "https://github.com/vennacor/php-metrics"
+    },
     "license": "MIT",
     "require": {
         "php": "^8.2",

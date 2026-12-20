@@ -145,6 +145,7 @@ final class Registry
         return $out === '' ? "\n" : $out;
     }
 
+    /** @internal */
     public function families(): iterable
     {
         return $this->storage()->families();

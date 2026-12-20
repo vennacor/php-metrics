@@ -38,6 +38,23 @@ final class ArraySettings implements Settings
             throw new \InvalidArgumentException("Invalid metrics namespace [{$config['namespace']}].");
         }
 
+        $labels = $config['default_labels'] ?? [];
+        if (! is_array($labels)) {
+            throw new \InvalidArgumentException('Metrics setting [default_labels] must be an array.');
+        }
+
+        foreach (array_keys($labels) as $label) {
+            if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', (string) $label) || str_starts_with((string) $label, '__')) {
+                throw new \InvalidArgumentException("Invalid default label name [{$label}].");
+            }
+        }
+
+        foreach (['report', 'clock'] as $key) {
+            if (isset($config[$key]) && ! is_callable($config[$key])) {
+                throw new \InvalidArgumentException("Metrics setting [{$key}] must be callable.");
+            }
+        }
+
         $this->namespace = $config['namespace'];
         $this->prefix = $config['prefix'];
         $this->buffer = (bool) ($config['buffer'] ?? false);

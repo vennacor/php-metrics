@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/vennacor/php-metrics/actions/workflows/tests.yml/badge.svg)](https://github.com/vennacor/php-metrics/actions/workflows/tests.yml)
 
-Records Prometheus metrics from plain PHP into a shared Redis using [promphp/prometheus_client_php](https://github.com/PromPHP/prometheus_client_php). Every PHP-FPM worker, cron script and app writes to the same Redis, and one `/metrics` response exposes the totals. It needs no framework. [laravel-metrics](https://github.com/vennacor/laravel-metrics) and django-metrics share its Redis layout, so apps built on any of them can write to the same series.
+Records Prometheus metrics from plain PHP into a shared Redis using [promphp/prometheus_client_php](https://github.com/PromPHP/prometheus_client_php). Every PHP-FPM worker, cron script and app writes to the same Redis, and one `/metrics` response exposes the totals. It needs no framework. laravel-metrics and django-metrics share its Redis layout, so apps built on any of them can write to the same series.
 
 ## Requirements
 
@@ -238,7 +238,7 @@ Available assertions: `assertIncremented($name, $labels = null, $by = null)`, `a
 
 ## Versioning
 
-Releases follow [semantic versioning](https://semver.org/). Besides the PHP API, the Redis key layout and the exported text are public API: changing them breaks apps that share series, so it only happens in a major release. Each release's changes are in [CHANGELOG.md](CHANGELOG.md).
+Releases follow [semantic versioning](https://semver.org/). Classes and methods marked `@internal` are not covered by semantic versioning and can change in any release; laravel-metrics is built on them and is released alongside. Besides the PHP API, the Redis key layout and the exported text are public API: changing them breaks apps that share series, so it only happens in a major release. Each release's changes are in [CHANGELOG.md](CHANGELOG.md).
 
 | php-metrics | PHP |
 | --- | --- |

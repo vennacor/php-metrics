@@ -162,9 +162,23 @@ class BufferTest extends TestCase
 
     public function test_shutdown_flush_is_silent_when_redis_is_down(): void
     {
-        exec(PHP_BINARY.' '.escapeshellarg(__DIR__.'/Fixtures/shutdown.php').' 127.0.0.1:1 '.escapeshellarg(getenv('REDIS_CLIENT') ?: 'predis').' 2>/dev/null', $output, $code);
+        exec(PHP_BINARY.' '.escapeshellarg(__DIR__.'/Fixtures/shutdown.php').' 127.0.0.1:1 '.escapeshellarg(getenv('REDIS_CLIENT') ?: 'predis').' 2>&1', $output, $code);
 
         $this->assertSame(0, $code);
         $this->assertSame([], $output);
+    }
+
+    public function test_buffered_registry_that_records_nothing_never_resolves_the_client(): void
+    {
+        $resolved = 0;
+        $metrics = Registry::connect(function () use (&$resolved) {
+            $resolved++;
+
+            throw new \RuntimeException('down');
+        }, ['namespace' => 'app', 'prefix' => 'p', 'buffer' => true, 'report' => fn () => null]);
+        $metrics->counter('c', 'C');
+        $metrics->flush();
+
+        $this->assertSame(0, $resolved);
     }
 }

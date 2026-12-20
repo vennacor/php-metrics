@@ -64,6 +64,32 @@ class ArraySettingsTest extends TestCase
         new ArraySettings(['namespace' => 'my-app', 'prefix' => 'x']);
     }
 
+    public function test_invalid_default_label_name_is_rejected_at_boot(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('[app-name]');
+        new ArraySettings(self::BASE + ['default_labels' => ['app-name' => 'x']]);
+    }
+
+    public function test_default_labels_must_be_an_array(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('[default_labels]');
+        new ArraySettings(self::BASE + ['default_labels' => 'app=x']);
+    }
+
+    public function test_report_and_clock_must_be_callable(): void
+    {
+        foreach (['report', 'clock'] as $key) {
+            try {
+                new ArraySettings(self::BASE + [$key => 'no_such_function']);
+                $this->fail();
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString("[{$key}]", $e->getMessage());
+            }
+        }
+    }
+
     public function test_report_swallows_what_the_callback_throws(): void
     {
         (new ArraySettings(self::BASE + ['report' => fn () => throw new \LogicException('reporter broke')]))->report(new \RuntimeException('x'));
