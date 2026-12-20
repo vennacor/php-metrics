@@ -96,6 +96,6 @@ final class BufferedRecorder implements Recorder
 
     private function key(Definition $d, array $labelValues): string
     {
-        return $d->type."\0".$d->name."\0".implode("\0", $labelValues);
+        return $d->type."\0".$d->name."\0".json_encode($labelValues);
     }
 }

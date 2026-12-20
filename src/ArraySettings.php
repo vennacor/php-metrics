@@ -34,7 +34,7 @@ final class ArraySettings implements Settings
             }
         }
 
-        if (! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*$/', $config['namespace'])) {
+        if (! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*\z/', $config['namespace'])) {
             throw new \InvalidArgumentException("Invalid metrics namespace [{$config['namespace']}].");
         }
 
@@ -44,8 +44,21 @@ final class ArraySettings implements Settings
         }
 
         foreach (array_keys($labels) as $label) {
-            if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', (string) $label) || str_starts_with((string) $label, '__')) {
+            if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\z/', (string) $label) || str_starts_with((string) $label, '__')) {
                 throw new \InvalidArgumentException("Invalid default label name [{$label}].");
+            }
+        }
+
+        $limits = $config['series_limits'] ?? [];
+        if (! is_array($limits)) {
+            throw new \InvalidArgumentException('Metrics setting [series_limits] must be an array.');
+        }
+
+        foreach (['max_series' => [$config['max_series'] ?? null], 'series_limits' => $limits] as $key => $values) {
+            foreach ($values as $limit) {
+                if ($limit !== null && (is_bool($limit) || filter_var($limit, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) === false)) {
+                    throw new \InvalidArgumentException("Metrics setting [{$key}] must be a whole number, 0 or more.");
+                }
             }
         }
 

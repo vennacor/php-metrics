@@ -13,18 +13,11 @@ Records Prometheus metrics from plain PHP into a shared Redis using [promphp/pro
 
 ## Installation
 
-Until the package is on Packagist, add the repository to your `composer.json`:
-
-```json
-"repositories": [
-    {"type": "vcs", "url": "https://github.com/vennacor/php-metrics"}
-]
-```
-
-Then:
+Until the package is on Packagist, add the repository first:
 
 ```bash
-composer require vennacor/php-metrics
+composer config repositories.php-metrics '{"type": "vcs", "url": "https://github.com/vennacor/php-metrics", "no-api": true}'
+composer require vennacor/php-metrics:~1.0.0@rc
 ```
 
 Install either `ext-redis` or `predis/predis`; the package requires neither.
@@ -121,11 +114,11 @@ $result = $metrics->time('checkout_seconds', fn () => $checkout->run(), ['method
 
 `time()` returns the callback's result. If the callback throws, the duration is still observed and the exception is rethrown.
 
-Label values are cast to strings: `true`/`false`, `''` for `null`, `->value` for backed enums.
+Label values are cast to strings: `true`/`false`, `''` for `null`, `->value` for backed enums. A value longer than 200 characters is cut to its first 200, so two values that differ only after that share a series.
 
 ### Errors
 
-Definition and label errors (unknown metric, missing or unknown label, wrong type, negative counter increment) throw `MetricsException` when `strict` is on and when faked. Otherwise they are reported once per message per hour and the call is dropped.
+Definition and label errors (unknown metric, missing or unknown label, wrong type, negative counter increment, a value that is `NAN` or infinite) throw `MetricsException` when `strict` is on and when faked. Otherwise they are reported once per message per hour and the call is dropped.
 
 Redis failures never throw from recording calls or `flush()`. The first is reported, then recording pauses for 30 seconds. `render()`, `prune()`, `forget()` and `wipe()` do throw when Redis is down.
 
@@ -158,7 +151,9 @@ $metrics->replace('jobs_by_state', [
 ]);
 ```
 
-A state missing from the rows disappears. Invalid rows follow the same policy as other recording calls: they throw when strict or faked, otherwise they are reported and the whole replacement is dropped, never a partial one.
+A state missing from the rows disappears, whichever app wrote it. When several apps share a prefix, call `replace()` for a given gauge from one of them only, or each call erases the other app's rows.
+
+Invalid rows follow the same policy as other recording calls: they throw when strict or faked, otherwise they are reported and the whole replacement is dropped, never a partial one.
 
 ## Buffering
 

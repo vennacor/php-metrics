@@ -181,4 +181,15 @@ class BufferTest extends TestCase
 
         $this->assertSame(0, $resolved);
     }
+
+    public function test_label_values_containing_nul_stay_separate_series(): void
+    {
+        $metrics = $this->buffered();
+        $metrics->counter('c', 'C', ['a', 'b']);
+        $metrics->inc('c', ['a' => "x\0y", 'b' => 'z']);
+        $metrics->inc('c', ['a' => 'x', 'b' => "y\0z"]);
+        $metrics->flush();
+
+        $this->assertSame(2, substr_count($this->rendered($metrics), "\napp_c{"));
+    }
 }

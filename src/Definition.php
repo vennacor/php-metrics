@@ -6,6 +6,8 @@ use Prometheus\Histogram;
 
 final class Definition
 {
+    const MAX_LABEL_VALUE_LENGTH = 200;
+
     /**
      * @param  list<string>  $labelNames
      * @param  list<string>  $defaultLabelValues
@@ -31,13 +33,13 @@ final class Definition
     {
         $fullName = $namespace.'_'.$name;
 
-        if (! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*$/', $name) || ! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*$/', $fullName)) {
+        if (! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*\z/', $name) || ! preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:]*\z/', $fullName)) {
             throw new MetricsException("Invalid metric name [{$fullName}].");
         }
 
         foreach ([...$labelNames, ...array_keys($defaultLabels)] as $label) {
             $label = (string) $label;
-            if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $label) || str_starts_with($label, '__')) {
+            if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\z/', $label) || str_starts_with($label, '__')) {
                 throw new MetricsException("Invalid label name [{$label}].");
             }
         }
@@ -54,15 +56,15 @@ final class Definition
             $buckets ??= Histogram::getDefaultBuckets();
             $sorted = array_values(array_unique($buckets, SORT_NUMERIC));
             sort($sorted);
-            if ($buckets === [] || $sorted !== array_values($buckets)) {
-                throw new MetricsException("Histogram [{$fullName}] buckets must be non-empty and strictly ascending.");
+            if ($buckets === [] || $sorted !== array_values($buckets) || array_filter($buckets, fn ($b) => ! is_finite((float) $b))) {
+                throw new MetricsException("Histogram [{$fullName}] buckets must be non-empty, finite and strictly ascending.");
             }
         }
 
         return new self(
             $type,
             $fullName,
-            str_replace(['\\', "\n"], ['\\\\', '\\n'], $help),
+            str_replace(['\\', "\n"], ['\\\\', '\\n'], mb_scrub($help, 'UTF-8')),
             [...$labelNames, ...array_map('strval', array_keys($defaultLabels))],
             array_map(self::cast(...), array_values($defaultLabels)),
             $type === Histogram::TYPE ? $buckets : null,
@@ -117,31 +119,37 @@ final class Definition
     /** @internal @return list<array{0: list<string>, 1: float}> */
     public function rows(mixed $result): array
     {
+        $finite = fn (mixed $value): float => is_finite((float) $value)
+            ? (float) $value
+            : throw new MetricsException("Gauge [{$this->name}] cannot record a value that is not finite.");
+
         if (is_numeric($result)) {
-            return [[$this->labelValues([]), (float) $result]];
+            return [[$this->labelValues([]), $finite($result)]];
         }
 
         if (! is_array($result)) {
             throw new MetricsException("Gauge [{$this->name}] callback must return a number or a list of [value, labels] rows.");
         }
 
-        return array_map(function ($row) {
+        return array_map(function ($row) use ($finite) {
             if (! is_array($row) || ! isset($row[0]) || ! is_numeric($row[0]) || ! is_array($row[1] ?? [])) {
                 throw new MetricsException("Gauge [{$this->name}] callback returned an invalid row.");
             }
 
-            return [$this->labelValues($row[1] ?? []), (float) $row[0]];
+            return [$this->labelValues($row[1] ?? []), $finite($row[0])];
         }, array_values($result));
     }
 
     /** @internal */
     public static function cast(mixed $value): string
     {
-        return match (true) {
-            $value instanceof \BackedEnum => (string) $value->value,
+        $value = match (true) {
+            $value instanceof \BackedEnum => $value->value,
             is_bool($value) => $value ? 'true' : 'false',
             ! is_null($value) && ! is_scalar($value) && ! $value instanceof \Stringable => throw new MetricsException('Label values must be scalar, null, Stringable or a BackedEnum, got '.get_debug_type($value).'.'),
-            default => mb_scrub((string) $value, 'UTF-8'),
+            default => $value,
         };
+
+        return mb_substr(mb_scrub((string) $value, 'UTF-8'), 0, self::MAX_LABEL_VALUE_LENGTH, 'UTF-8');
     }
 }

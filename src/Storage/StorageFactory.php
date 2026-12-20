@@ -19,6 +19,8 @@ final class StorageFactory
 
     public static function tag(string $prefix): string
     {
-        return '{'.(str_replace(['{', '}'], '', $prefix) ?: 'metrics').'}';
+        $tag = str_replace(['{', '}'], '', $prefix);
+
+        return '{'.($tag === '' ? 'metrics' : $tag).'}';
     }
 }
