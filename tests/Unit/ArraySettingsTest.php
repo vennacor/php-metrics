@@ -95,4 +95,31 @@ class ArraySettingsTest extends TestCase
         (new ArraySettings(self::BASE + ['report' => fn () => throw new \LogicException('reporter broke')]))->report(new \RuntimeException('x'));
         $this->addToAssertionCount(1);
     }
+
+    public function test_names_ending_in_a_newline_are_rejected_at_boot(): void
+    {
+        foreach ([['namespace' => "app\n"], ['default_labels' => ["env\n" => 'x']]] as $config) {
+            try {
+                new ArraySettings($config + self::BASE);
+                $this->fail();
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_series_limits_must_be_whole_numbers(): void
+    {
+        foreach ([['max_series' => 'oops'], ['max_series' => -1], ['series_limits' => ['x' => 'many']]] as $config) {
+            try {
+                new ArraySettings(self::BASE + $config);
+                $this->fail('not thrown for '.json_encode($config));
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString('['.array_key_first($config).']', $e->getMessage());
+            }
+        }
+
+        $this->assertSame(50, (new ArraySettings(self::BASE + ['max_series' => '50']))->seriesLimit('x'));
+        $this->assertSame(0, (new ArraySettings(self::BASE + ['series_limits' => ['x' => 0]]))->seriesLimit('x'));
+    }
 }

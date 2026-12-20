@@ -159,4 +159,55 @@ class DefinitionTest extends TestCase
             }
         }
     }
+
+    public function test_names_ending_in_a_newline_throw(): void
+    {
+        foreach ([["name\n", []], ['name', ["label\n"]]] as [$name, $labels]) {
+            try {
+                Definition::make(Counter::TYPE, 'ns', $name, 'help', $labels, []);
+                $this->fail('not thrown for '.json_encode([$name, $labels]));
+            } catch (MetricsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_help_is_scrubbed_to_valid_utf8(): void
+    {
+        $d = Definition::make(Counter::TYPE, 'ns', 'name', "caf\xE9", [], []);
+
+        $this->assertTrue(mb_check_encoding($d->help, 'UTF-8'));
+        $this->assertStringStartsWith('caf', $d->help);
+    }
+
+    public function test_long_label_values_are_cut_to_200_characters(): void
+    {
+        $this->assertSame(str_repeat('é', 200), Definition::cast(str_repeat('é', 201)));
+        $this->assertSame(str_repeat('a', 200), Definition::cast(str_repeat('a', 200)));
+    }
+
+    public function test_non_finite_buckets_throw(): void
+    {
+        foreach ([[1, INF], [NAN]] as $buckets) {
+            try {
+                Definition::make(Histogram::TYPE, 'ns', 'duration', 'help', [], [], $buckets);
+                $this->fail('not thrown');
+            } catch (MetricsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_rows_rejects_non_finite_values(): void
+    {
+        $gauge = Definition::make(Gauge::TYPE, 'ns', 'g', 'help', [], []);
+        foreach ([NAN, INF, '1e999', [[NAN]], [[-INF]]] as $bad) {
+            try {
+                $gauge->rows($bad);
+                $this->fail('expected MetricsException');
+            } catch (MetricsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

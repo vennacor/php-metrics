@@ -100,7 +100,7 @@ final class DirectRecorder implements Recorder
     /** @param  list<string>  $labelValues */
     private function key(Definition $d, array $labelValues): string
     {
-        return $d->name."\0".implode("\0", $labelValues);
+        return $d->name."\0".json_encode($labelValues);
     }
 
     private function storage(): Storage

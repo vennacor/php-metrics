@@ -308,4 +308,35 @@ class RegistryTest extends TestCase
         $this->assertStringContainsString('app_orders_total{state="cart_started",app="portal"} 1', $text);
         $this->assertStringContainsString('app_orders_total{state="provisioned",app="api"} 1', $text);
     }
+
+    public function test_non_finite_values_are_rejected_before_they_reach_redis(): void
+    {
+        $metrics = $this->registry(['max_series' => 1]);
+        $metrics->counter('c', 'C', ['k']);
+        $metrics->gauge('g', 'G');
+        $metrics->histogram('h', 'H');
+
+        $this->assertMetricsException(fn () => $metrics->inc('c', ['k' => 'a'], NAN));
+        $this->assertMetricsException(fn () => $metrics->inc('g', by: INF));
+        $this->assertMetricsException(fn () => $metrics->dec('g', by: NAN));
+        $this->assertMetricsException(fn () => $metrics->set('g', -INF));
+        $this->assertMetricsException(fn () => $metrics->observe('h', NAN));
+        $this->assertMetricsException(fn () => $metrics->replace('g', [[NAN]]));
+
+        $metrics->inc('c', ['k' => 'b']);
+
+        $out = $this->rendered($metrics);
+        $this->assertStringContainsString('app_c{k="b",environment="testing"} 1', $out);
+        $this->assertStringNotContainsString('app_g', $out);
+        $this->assertStringNotContainsString('app_h', $out);
+    }
+
+    public function test_help_with_invalid_utf8_still_renders(): void
+    {
+        $metrics = $this->registry();
+        $metrics->counter('c', "caf\xE9");
+        $metrics->inc('c');
+
+        $this->assertStringContainsString('app_c{environment="testing"} 1', $metrics->render());
+    }
 }

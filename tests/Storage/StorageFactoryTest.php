@@ -13,5 +13,6 @@ class StorageFactoryTest extends TestCase
         $this->assertSame('{metrics}', StorageFactory::tag(''));
         $this->assertSame('{metrics}', StorageFactory::tag('{}'));
         $this->assertSame('{ab}', StorageFactory::tag('a}b'));
+        $this->assertSame('{0}', StorageFactory::tag('0'));
     }
 }

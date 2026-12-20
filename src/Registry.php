@@ -75,7 +75,7 @@ final class Registry
     /** @param  array<string, mixed>  $labels */
     public function inc(string $name, array $labels = [], float $by = 1): void
     {
-        $this->record($name, [Counter::TYPE, Gauge::TYPE], $labels, function (Definition $d, array $values) use ($by) {
+        $this->record($name, [Counter::TYPE, Gauge::TYPE], $labels, $by, function (Definition $d, array $values) use ($by) {
             if ($d->type === Counter::TYPE && $by < 0) {
                 throw new MetricsException("Counter [{$d->name}] cannot be decremented.");
             }
@@ -87,19 +87,19 @@ final class Registry
     /** @param  array<string, mixed>  $labels */
     public function dec(string $name, array $labels = [], float $by = 1): void
     {
-        $this->record($name, [Gauge::TYPE], $labels, fn (Definition $d, array $values) => $this->recorder->increment($d, $values, -$by));
+        $this->record($name, [Gauge::TYPE], $labels, $by, fn (Definition $d, array $values) => $this->recorder->increment($d, $values, -$by));
     }
 
     /** @param  array<string, mixed>  $labels */
     public function set(string $name, float $value, array $labels = []): void
     {
-        $this->record($name, [Gauge::TYPE], $labels, fn (Definition $d, array $values) => $this->recorder->set($d, $values, $value));
+        $this->record($name, [Gauge::TYPE], $labels, $value, fn (Definition $d, array $values) => $this->recorder->set($d, $values, $value));
     }
 
     /** @param  array<string, mixed>  $labels */
     public function observe(string $name, float $value, array $labels = []): void
     {
-        $this->record($name, [Histogram::TYPE], $labels, fn (Definition $d, array $values) => $this->recorder->observe($d, $values, $value));
+        $this->record($name, [Histogram::TYPE], $labels, $value, fn (Definition $d, array $values) => $this->recorder->observe($d, $values, $value));
     }
 
     /** @param  array<string, mixed>  $labels */
@@ -283,10 +283,14 @@ final class Registry
     }
 
     /** @param  list<string>  $types */
-    private function record(string $name, array $types, array $labels, \Closure $write): void
+    private function record(string $name, array $types, array $labels, float $value, \Closure $write): void
     {
         try {
             $d = $this->definitionFor($name, $types);
+
+            if (! is_finite($value)) {
+                throw new MetricsException("Metric [{$name}] cannot record a value that is not finite.");
+            }
 
             foreach ($write($d, $d->labelValues($labels)) as $dropped) {
                 $this->fail($dropped);
