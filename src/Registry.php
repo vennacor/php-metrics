@@ -112,6 +112,48 @@ final class Registry
         return $result;
     }
 
+    /** @param  list<array{0: int|float|string, 1?: array<string, mixed>}>  $rows  [value, labels] rows */
+    public function replace(string $name, array $rows): void
+    {
+        try {
+            $d = $this->definitionFor($name, [Gauge::TYPE]);
+            $this->recorder->replace($d, $d->rows($rows));
+        } catch (MetricsException $e) {
+            $this->fail($e);
+        }
+    }
+
+    public function render(): string
+    {
+        $out = '';
+
+        foreach ($this->families() as $family) {
+            $out .= Exposition::render($family);
+        }
+
+        return $out === '' ? "\n" : $out;
+    }
+
+    public function families(): iterable
+    {
+        return $this->storage()->families();
+    }
+
+    public function prune(int $olderThanSeconds): int
+    {
+        return $this->storage()->prune($this->settings->now() - $olderThanSeconds);
+    }
+
+    public function forget(string $name): bool
+    {
+        return $this->storage()->forget($this->settings->namespace().'_'.$name);
+    }
+
+    public function wipe(): void
+    {
+        $this->storage()->wipeStorage();
+    }
+
     public function flush(): void
     {
         foreach ($this->recorder->flush() as $e) {
@@ -232,11 +274,7 @@ final class Registry
     private function record(string $name, array $types, array $labels, \Closure $write): void
     {
         try {
-            $d = $this->definitions[$name] ?? throw new MetricsException("Unknown metric [{$name}].");
-
-            if (! in_array($d->type, $types, true)) {
-                throw new MetricsException("Metric [{$name}] is a {$d->type}, which does not support this operation.");
-            }
+            $d = $this->definitionFor($name, $types);
 
             foreach ($write($d, $d->labelValues($labels)) as $dropped) {
                 $this->fail($dropped);
@@ -244,5 +282,17 @@ final class Registry
         } catch (MetricsException $e) {
             $this->fail($e);
         }
+    }
+
+    /** @param  list<string>  $types */
+    private function definitionFor(string $name, array $types): Definition
+    {
+        $d = $this->definitions[$name] ?? throw new MetricsException("Unknown metric [{$name}].");
+
+        if (! in_array($d->type, $types, true)) {
+            throw new MetricsException("Metric [{$name}] is a {$d->type}, which does not support this operation.");
+        }
+
+        return $d;
     }
 }
