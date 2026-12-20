@@ -18,7 +18,7 @@
     "suggest": {
         "ext-redis": "Use phpredis as the Redis client (recommended for production)",
         "predis/predis": "Use Predis as the Redis client",
-        "ext-apcu": "Cache metric definitions in shared memory",
+        "ext-apcu": "Share the Redis failure pause and once-per-message error reporting between PHP-FPM workers",
         "phpunit/phpunit": "Required for the Registry::fake() assertions"
     },
     "autoload": {

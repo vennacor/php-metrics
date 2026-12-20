@@ -8,7 +8,7 @@ Records Prometheus metrics from plain PHP into a shared Redis using [promphp/pro
 
 - PHP 8.2+ with `ext-mbstring`
 - phpredis or Predis 3.8.1 or later
-- Redis 4.0 or later, or Valkey; single-node or Redis Cluster
+- Redis 6 or later, or Valkey 8; single-node or Redis Cluster
 - Optional: `ext-apcu`, see [Errors](#errors)
 
 ## Installation
@@ -63,7 +63,7 @@ Passed as the second argument of `Registry::connect()`. Only `namespace` and `pr
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `namespace` | required | prefix of exported names, `<namespace>_<name>` |
+| `namespace` | required | prefix of exported names, `<namespace>_<name>`; must match `[a-zA-Z_:][a-zA-Z0-9_:]*`, otherwise `connect()` throws |
 | `prefix` | required | Redis key prefix; apps sharing series use the same value |
 | `default_labels` | `[]` | appended to every metric's labels |
 | `buffer` | `false` | buffer writes in memory; see [Buffering](#buffering) |
