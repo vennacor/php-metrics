@@ -38,7 +38,10 @@ final class DirectRecorder implements Recorder
 
     public function replace(Definition $d, array $rows): void
     {
-        $this->guard->run(fn () => $this->storage()->replaceGauge($d->data([], 0), $rows));
+        $this->guard->run(function () use ($d, $rows) {
+            $this->storage()->replaceGauge($d->data([], 0), $rows);
+            unset($this->rejected[$d->name]);
+        });
     }
 
     /**

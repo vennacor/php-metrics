@@ -518,4 +518,53 @@ class StorageTest extends TestCase
         $this->expectExceptionMessage('Metric [g] '.self::REFUSED);
         $old->set('g', 3, ['a' => 'x']);
     }
+
+    #[DataProvider('clients')]
+    public function test_a_null_field_in_the_stored_schema_counts_as_absent(string $client): void
+    {
+        $registry = $this->registry(kind: $client);
+        $registry->counter('c', 'C', ['a']);
+        $this->client('predis')->hset('{metrics:}:counter:app_c', '__meta', '{"name":"app_c","help":"C","type":"counter","labelNames":["a","environment"],"buckets":null}');
+
+        $registry->inc('c', ['a' => 'x']);
+
+        $this->assertStringContainsString('app_c{a="x",environment="testing"} 1', $registry->render());
+    }
+
+    #[DataProvider('clients')]
+    public function test_an_unreadable_stored_schema_is_refused_without_stopping_other_metrics(string $client): void
+    {
+        foreach (['not json', '1'] as $meta) {
+            $reported = [];
+            $this->client('predis')->hset('{metrics:}:counter:app_c', '__meta', $meta);
+            $registry = $this->lenient($client, $reported);
+            $registry->counter('c', 'C');
+            $registry->counter('d', 'D');
+
+            $registry->inc('c');
+            $registry->inc('d');
+
+            $this->assertSame(['Metric [c] '.self::REFUSED], $reported);
+        }
+
+        $this->assertSame('2', $this->client('predis')->hget('{metrics:}:counter:app_d', '["testing"]'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_refused_writer_records_again_after_its_own_replace(string $client): void
+    {
+        $reported = [];
+        $old = $this->registry(kind: $client);
+        $old->gauge('g', 'G', ['a']);
+        $old->set('g', 1, ['a' => 'x']);
+
+        $new = $this->lenient($client, $reported);
+        $new->gauge('g', 'G', ['b']);
+        $new->set('g', 1, ['b' => 'y']);
+        $new->replace('g', [[1, ['b' => 'y']]]);
+        $new->set('g', 5, ['b' => 'y']);
+
+        $this->assertSame(['Metric [g] '.self::REFUSED], $reported);
+        $this->assertSame(['app_g{b="y",environment="testing"} 5'], $this->lines($new->render(), 'app_g'));
+    }
 }

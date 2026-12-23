@@ -81,11 +81,11 @@ Changing labels:
 The first definition of a metric wins. A write with other label names or buckets than the stored ones is dropped and reported like the [errors](#errors) below.
 
 - Adding, removing, renaming or reordering a label, and changing buckets, needs `forget('name')`. Run it once the old workers are gone, or one of them can write the old labels back first. Until then the new workers' values are dropped.
-- A process that was refused starts recording again within a minute of `forget()`.
+- A process that was refused starts recording again within a minute of `forget()`. Pruning a metric's last series has the same effect as `forget()`.
 - `replace()` is not refused, because it replaces every series of the gauge. It can change labels without `forget()`.
 - Changed help text appears after `forget()`.
 - Changing a metric's type under the same name exports it twice, which Prometheus rejects. Forget the metric after the rollout.
-- Changing the names in `default_labels` refuses every metric until `wipe()`. Changing only their values needs nothing.
+- Changing the names in `default_labels` refuses every metric until `wipe()`. Changing only their values needs nothing, but a running process keeps the values each metric was first defined with.
 
 ## Defining metrics
 

@@ -40,9 +40,11 @@ trait ReplacesGauges
         return $this->script(<<<'LUA'
 local stored = redis.call('HGET', KEYS[1], '__meta')
 if stored and stored ~= ARGV[8] then
-    local old, new = cjson.decode(stored), cjson.decode(ARGV[8])
+    local ok, old = pcall(cjson.decode, stored)
+    if not ok or type(old) ~= 'table' then return -1 end
+    local new = cjson.decode(ARGV[8])
     for _, field in ipairs({'labelNames', 'buckets'}) do
-        local a, b = old[field] or {}, new[field] or {}
+        local a, b = type(old[field]) == 'table' and old[field] or {}, new[field] or {}
         if #a ~= #b then return -1 end
         for i = 1, #a do if a[i] ~= b[i] then return -1 end end
     end
