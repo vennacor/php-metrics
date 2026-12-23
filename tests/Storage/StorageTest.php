@@ -531,23 +531,25 @@ class StorageTest extends TestCase
         $this->assertStringContainsString('app_c{a="x",environment="testing"} 1', $registry->render());
     }
 
-    #[DataProvider('clients')]
-    public function test_an_unreadable_stored_schema_is_refused_without_stopping_other_metrics(string $client): void
+    public static function unreadableSchemas(): array
     {
-        foreach (['not json', '1'] as $meta) {
-            $reported = [];
-            $this->client('predis')->hset('{metrics:}:counter:app_c', '__meta', $meta);
-            $registry = $this->lenient($client, $reported);
-            $registry->counter('c', 'C');
-            $registry->counter('d', 'D');
+        return [['phpredis', 'not json'], ['phpredis', '1'], ['predis', 'not json'], ['predis', '1']];
+    }
 
-            $registry->inc('c');
-            $registry->inc('d');
+    #[DataProvider('unreadableSchemas')]
+    public function test_an_unreadable_stored_schema_is_refused_without_stopping_other_metrics(string $client, string $meta): void
+    {
+        $reported = [];
+        $this->client('predis')->hset('{metrics:}:counter:app_c', '__meta', $meta);
+        $registry = $this->lenient($client, $reported);
+        $registry->counter('c', 'C');
+        $registry->counter('d', 'D');
 
-            $this->assertSame(['Metric [c] '.self::REFUSED], $reported);
-        }
+        $registry->inc('c');
+        $registry->inc('d');
 
-        $this->assertSame('2', $this->client('predis')->hget('{metrics:}:counter:app_d', '["testing"]'));
+        $this->assertSame(['Metric [c] '.self::REFUSED], $reported);
+        $this->assertSame('1', $this->client('predis')->hget('{metrics:}:counter:app_d', '["testing"]'));
     }
 
     #[DataProvider('clients')]
