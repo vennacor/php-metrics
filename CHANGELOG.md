@@ -5,7 +5,7 @@
 ### Changed
 
 - Every number written to Redis has one spelling, whatever the client, the argument type and the `precision` and `serialize_precision` settings are. Bucket bounds are floats, so `1` and `1.0` are the same bucket, and values keep every digit.
-- The `le` label prints `1.0e-7` instead of `1.0E-7`.
+- The `le` label and gauge values print `1.0e-7` instead of `1.0E-7`, and a gauge set to `-0.0` prints `0` instead of `-0`.
 
 ### Upgrading
 

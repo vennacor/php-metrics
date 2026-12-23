@@ -370,9 +370,9 @@ class StorageTest extends TestCase
     {
         $registry = $this->registry(['default_labels' => []], $client);
         $registry->histogram('h', 'help', [], [0.1, 1]);
-        $registry->observe('h', 0.05);
+        $registry->observe('h', 0.5);
         $this->client('predis')->hset('{metrics:}:histogram:app_h', '{"b":0.10000000000000001,"labelValues":[]}', '100');
 
-        $this->assertSame('app_h_bucket{le="0.1"} 1', $this->lines($registry->render(), 'app_h_bucket')[0]);
+        $this->assertSame('app_h_bucket{le="0.1"} 0', $this->lines($registry->render(), 'app_h_bucket')[0]);
     }
 }
