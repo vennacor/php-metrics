@@ -16,7 +16,7 @@
 ### Upgrading
 
 - Stores written by earlier release candidates are wiped once with `wipe()`, after the last old worker has stopped.
-- `render()` now runs a Lua script, so a Redis user that only reads metrics needs permission for `EVAL` as well.
+- `render()` now runs a Lua script, so a Redis user that only reads metrics needs permission for `EVAL` and `GET` as well.
 - A label or bucket change now needs `forget('name')` once the old workers are gone. Changing the names in `default_labels` needs `wipe()`.
 
 ## [1.0.0-rc.2] - 2026-12-20
