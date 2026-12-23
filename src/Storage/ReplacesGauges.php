@@ -6,11 +6,18 @@ use Prometheus\Counter;
 use Prometheus\Gauge;
 use Prometheus\Histogram;
 use Prometheus\MetricFamilySamples;
+use Vennacor\Metrics\MetricsException;
 use Vennacor\Metrics\Number;
 
 /** @internal */
 trait ReplacesGauges
 {
+    private const CHECK_LAYOUT = <<<'LUA'
+local found = redis.pcall('GET', KEYS[#KEYS])
+if found and found ~= '1' then return {-2, type(found) == 'table' and found.err or found} end
+
+LUA;
+
     public function write(array $data, int $limit, int $now): mixed
     {
         $field = $valueField = json_encode($data['labelValues']);
@@ -37,7 +44,7 @@ trait ReplacesGauges
             $meta = substr($meta, 0, -1).',"buckets":['.implode(',', array_map(Number::encode(...), $data['buckets'])).']}';
         }
 
-        return $this->script(<<<'LUA'
+        return $this->script(self::CHECK_LAYOUT.<<<'LUA'
 local stored = redis.call('HGET', KEYS[1], '__meta')
 if stored and stored ~= ARGV[8] then
     local ok, old = pcall(cjson.decode, stored)
@@ -56,11 +63,13 @@ redis.call(ARGV[4], KEYS[1], ARGV[5], ARGV[6])
 if ARGV[7] ~= '' then redis.call('HINCRBY', KEYS[1], ARGV[7], 1) end
 redis.call('HSETNX', KEYS[1], '__meta', ARGV[8])
 redis.call('SADD', KEYS[2], KEYS[1])
+redis.call('SETNX', KEYS[4], '1')
 return 1
 LUA, [
             $this->toMetricKey($data),
             self::$prefix.$data['type'].self::PROMETHEUS_METRIC_KEYS_SUFFIX,
             $this->seriesKey($data['name']),
+            $this->layoutKey(),
         ], [$limit, $now, $field, $this->getRedisCommand($data['command']), $valueField, Number::encode($data['value']), $bucket, $meta]);
     }
 
@@ -140,6 +149,7 @@ LUA, [
     public function collect(bool $sortMetrics = true): array
     {
         $this->redis->ensureOpenConnection();
+        $this->checkLayout();
 
         return array_map(
             fn (array $metric) => new MetricFamilySamples($metric),
@@ -227,6 +237,7 @@ LUA, [
     private function metricKeys(): array
     {
         $this->redis->ensureOpenConnection();
+        $this->checkLayout();
         $keys = [];
 
         foreach ([Histogram::TYPE, Gauge::TYPE, Counter::TYPE] as $type) {
@@ -243,7 +254,7 @@ LUA, [
     public function wipeStorage(): void
     {
         $this->redis->ensureOpenConnection();
-        $keys = [self::$prefix.'otlp_start'];
+        $keys = [self::$prefix.'otlp_start', $this->layoutKey()];
 
         foreach ([Counter::TYPE, Gauge::TYPE, Histogram::TYPE] as $type) {
             $offset = strlen($this->toMetricKey(['type' => $type, 'name' => '']));
@@ -267,6 +278,7 @@ LUA, [self::$prefix.$type.self::PROMETHEUS_METRIC_KEYS_SUFFIX], []);
     public function forget(string $name): bool
     {
         $this->redis->ensureOpenConnection();
+        $this->checkLayout();
 
         $types = [Counter::TYPE, Gauge::TYPE, Histogram::TYPE];
         $found = array_filter($types, fn ($type) => (bool) $this->redis->hGetAll($this->toMetricKey(['type' => $type, 'name' => $name])));
@@ -294,28 +306,43 @@ LUA,
         $this->redis->ensureOpenConnection();
         unset($data['value'], $data['labelValues'], $data['command']);
 
-        $args = [
-            $this->toMetricKey($data),
-            self::$prefix.Gauge::TYPE.self::PROMETHEUS_METRIC_KEYS_SUFFIX,
-            json_encode($data),
-        ];
+        $args = [json_encode($data)];
         foreach ($rows as [$labelValues, $value]) {
             $args[] = json_encode($labelValues);
             $args[] = Number::encode($value);
         }
 
-        $this->redis->eval(
-            <<<'LUA'
+        $result = $this->script(self::CHECK_LAYOUT.<<<'LUA'
 redis.call('DEL', KEYS[1])
 redis.call('HSET', KEYS[1], '__meta', ARGV[1])
 for i = 2, #ARGV, 2 do
     redis.call('HSET', KEYS[1], ARGV[i], ARGV[i + 1])
 end
 redis.call('SADD', KEYS[2], KEYS[1])
-LUA,
-            $args,
-            2
-        );
+redis.call('SETNX', KEYS[3], '1')
+LUA, [
+            $this->toMetricKey($data),
+            self::$prefix.Gauge::TYPE.self::PROMETHEUS_METRIC_KEYS_SUFFIX,
+            $this->layoutKey(),
+        ], $args);
+
+        if (is_array($result)) {
+            throw MetricsException::unsupportedLayout($result[1]);
+        }
+    }
+
+    private function checkLayout(): void
+    {
+        $result = $this->script(self::CHECK_LAYOUT.'return 1', [$this->layoutKey()], []);
+
+        if (is_array($result)) {
+            throw MetricsException::unsupportedLayout($result[1]);
+        }
+    }
+
+    private function layoutKey(): string
+    {
+        return self::$prefix.'layout';
     }
 
     private function seriesKey(string $name): string

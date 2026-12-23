@@ -239,7 +239,7 @@ Available assertions: `assertIncremented($name, $labels = null, $by = null)`, `a
 
 ## Versioning
 
-Releases follow [semantic versioning](https://semver.org/). Classes and methods marked `@internal` are not covered by semantic versioning and can change in any release; laravel-metrics is built on them and is released alongside. Besides the PHP API, the Redis key layout and the exported text are public API: changing them breaks apps that share series, so it only happens in a major release. Each release's changes are in [CHANGELOG.md](CHANGELOG.md).
+Releases follow [semantic versioning](https://semver.org/). Classes and methods marked `@internal` are not covered by semantic versioning and can change in any release; laravel-metrics is built on them and is released alongside. Besides the PHP API, the Redis key layout and the exported text are public API: changing them breaks apps that share series, so it only happens in a major release. The layout is described in [redis-layout.md](https://github.com/vennacor/metrics-spec/blob/main/redis-layout.md) in metrics-spec. It has a version, held in the `{<prefix>}layout` key. A store whose layout this release does not support is left unchanged: writes are dropped and reported, and `render()`, `prune()` and `forget()` throw. `wipe()` still works. Each release's changes are in [CHANGELOG.md](CHANGELOG.md).
 
 | php-metrics | PHP |
 | --- | --- |
