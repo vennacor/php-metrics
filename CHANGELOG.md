@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Every number written to Redis has one spelling, whatever the client, the argument type and the `precision` and `serialize_precision` settings are. Bucket bounds are floats, so `1` and `1.0` are the same bucket, and values keep every digit.
+- The `le` label prints `1.0e-7` instead of `1.0E-7`.
+
+### Upgrading
+
+- Stores written by earlier release candidates are wiped once with `wipe()`, after the last old worker has stopped.
+
 ## [1.0.0-rc.2] - 2026-12-20
 
 ### Changed

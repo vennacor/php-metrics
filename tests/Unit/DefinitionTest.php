@@ -99,7 +99,7 @@ class DefinitionTest extends TestCase
 
         $data = $d->data(['x', 'production'], 0.5);
 
-        $this->assertSame([0.1, 1], $data['buckets']);
+        $this->assertSame([0.1, 1.0], $data['buckets']);
         $this->assertSame('histogram', $data['type']);
         $this->assertSame(0.5, $data['value']);
         $this->assertSame('ns_duration', $data['name']);
@@ -127,6 +127,25 @@ class DefinitionTest extends TestCase
             try {
                 Definition::make(Histogram::TYPE, 'ns', 'duration', 'help', $labels, [], $buckets);
                 $this->fail('not thrown for '.json_encode([$labels, $buckets]));
+            } catch (MetricsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_buckets_are_stored_as_a_list_of_floats(): void
+    {
+        foreach ([['a' => 0.5, 'b' => 1], ['0.5', 1]] as $buckets) {
+            $this->assertSame([0.5, 1.0], Definition::make(Histogram::TYPE, 'ns', 'duration', 'help', [], [], $buckets)->buckets);
+        }
+    }
+
+    public function test_bad_bounds_throw(): void
+    {
+        foreach ([['abc', 1], [[], 1], [null, 1], [], [2, 1], [1, INF], [1, NAN], [2 ** 53, 2 ** 53 + 1]] as $i => $buckets) {
+            try {
+                Definition::make(Histogram::TYPE, 'ns', 'duration', 'help', [], [], $buckets);
+                $this->fail("not thrown for case {$i}");
             } catch (MetricsException) {
                 $this->addToAssertionCount(1);
             }

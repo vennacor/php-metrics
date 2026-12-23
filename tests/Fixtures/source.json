@@ -1,0 +1,10 @@
+{
+    "repository": "vennacor/metrics-spec",
+    "commit": "a0b24dce57d5b3c7624f43f412f1673733983d61",
+    "files": {
+        "numbers.json": {
+            "path": "fixtures/numbers.json",
+            "sha256": "c321ad38f5ac79556ba57c2898dcc1319cdd9b7ed93aa041a6fc405497bb132f"
+        }
+    }
+}
