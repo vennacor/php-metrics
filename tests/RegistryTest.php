@@ -339,4 +339,85 @@ class RegistryTest extends TestCase
 
         $this->assertStringContainsString('app_c{environment="testing"} 1', $metrics->render());
     }
+
+    public function test_an_equal_definition_returns_the_first_and_reports_nothing(): void
+    {
+        $metrics = $this->lenient();
+        $first = $metrics->counter('c', 'C', ['a']);
+
+        $this->assertSame($first, $metrics->counter('c', 'C', ['a']));
+        $this->assertSame($first, $metrics->counter('c', 'Other help', ['a']));
+        $this->assertSame([], $this->reported);
+    }
+
+    public function test_a_different_definition_is_reported_once_and_the_first_is_kept(): void
+    {
+        $metrics = $this->lenient();
+        $first = $metrics->counter('c', 'C', ['a']);
+
+        $this->assertSame($first, $metrics->counter('c', 'C', ['b']));
+        $this->assertSame($first, $metrics->counter('c', 'C', ['b']));
+        $metrics->inc('c', ['a' => 'x']);
+
+        $this->assertCount(1, $this->reported);
+        $this->assertSame('Metric [c] is already defined differently.', $this->reported[0]->getMessage());
+        $this->assertStringContainsString('app_c{a="x",environment="testing"} 1', $metrics->render());
+    }
+
+    public function test_a_different_definition_throws_when_strict(): void
+    {
+        $metrics = $this->registry();
+        $metrics->counter('c', 'C', ['a']);
+
+        $this->expectExceptionMessage('Metric [c] is already defined differently.');
+        $metrics->counter('c', 'C', ['b']);
+    }
+
+    public function test_a_definition_with_other_buckets_or_type_is_refused(): void
+    {
+        $metrics = $this->registry();
+        $histogram = $metrics->histogram('h', 'H', [], [1, 5]);
+        $counter = $metrics->counter('c', 'C');
+
+        $this->assertSame($histogram, $metrics->histogram('h', 'H', [], [1.0, 5.0]));
+        $this->assertMetricsException(fn () => $metrics->histogram('h', 'H', [], [1, 6]));
+        $this->assertMetricsException(fn () => $metrics->gauge('c', 'C'));
+        $this->assertSame($histogram, $metrics->definition('h'));
+        $this->assertSame($counter, $metrics->definition('c'));
+    }
+
+    public function test_an_invalid_second_definition_is_reported_as_invalid(): void
+    {
+        $metrics = $this->lenient();
+        $first = $metrics->counter('c', 'C');
+
+        $this->assertNotSame($first, $metrics->counter('c', 'C', ['bad label']));
+        $this->assertSame($first, $metrics->definition('c'));
+        $this->assertStringContainsString('Invalid label name', $this->reported[0]->getMessage());
+    }
+
+    public function test_replace_definition_changes_the_labels(): void
+    {
+        $metrics = $this->registry();
+        $metrics->histogram('h', 'H', ['route'], [1]);
+
+        $second = $metrics->replaceDefinition('histogram', 'h', 'H', ['endpoint'], [1]);
+        $metrics->observe('h', 0.5, ['endpoint' => 'x']);
+
+        $this->assertSame($second, $metrics->definition('h'));
+        $this->assertStringContainsString('app_h_count{endpoint="x",environment="testing"} 1', $metrics->render());
+    }
+
+    public function test_an_invalid_replacement_keeps_the_first_definition(): void
+    {
+        $metrics = $this->lenient();
+        $first = $metrics->counter('c', 'C', ['a']);
+
+        $metrics->replaceDefinition('counter', 'c', 'C', ['bad label']);
+        $metrics->inc('c', ['a' => 'x']);
+
+        $this->assertSame($first, $metrics->definition('c'));
+        $this->assertCount(1, $this->reported);
+        $this->assertStringContainsString('app_c{a="x",environment="testing"} 1', $metrics->render());
+    }
 }

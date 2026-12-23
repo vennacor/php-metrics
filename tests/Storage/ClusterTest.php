@@ -62,6 +62,14 @@ class ClusterTest extends TestCase
             $storage->write($counter->data(['other'], 3) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT], 2, 200),
         ]);
         $this->assertSame([1, 1, 0], $results);
+        $before = (new RenderTextFormat)->render($storage->collect());
+        $conflicting = Definition::make(Counter::TYPE, 'ns', 'c', 'help', ['b'], []);
+        $valid = Definition::make(Counter::TYPE, 'ns', 'd', 'help', [], []);
+        $this->assertSame([-1, 1], $storage->pipeline(fn () => [
+            $storage->write($conflicting->data(['new'], 1) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT], 2, 200),
+            $storage->write($valid->data([], 1) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT], 2, 200),
+        ]));
+        $this->assertStringStartsWith($before, (new RenderTextFormat)->render($storage->collect()));
         $storage->updateHistogram(Definition::make(Histogram::TYPE, 'ns', 'h', 'help', [], [], [1])->data([], 0.5));
         $storage->updateGauge(Definition::make(Gauge::TYPE, 'ns', 'g', 'help', [], [])->data([], 4) + ['command' => Adapter::COMMAND_SET]);
         $storage->replaceGauge(Definition::make(Gauge::TYPE, 'ns', 's', 'help', ['a'], [])->data([], 0), [[['x'], 7.0]]);

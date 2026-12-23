@@ -78,10 +78,14 @@ For Redis Cluster, pass a `\RedisCluster` or a Predis client configured for the 
 
 Changing labels:
 
-- Adding or removing a label needs nothing. Old series stop updating and are rendered as `# Error` comments, so Prometheus treats them as stale. Call `forget('name')` after the old workers are gone to clear the comments.
-- Renaming or reordering labels keeps the same number of values, so old series render under the new names with old values. Call `forget('name')` right after the rollout, or rename by adding the new label in one deploy and removing the old one in the next.
+The first definition of a metric wins. A write with other label names or buckets than the stored ones is dropped and reported like the [errors](#errors) below.
+
+- Adding, removing, renaming or reordering a label, and changing buckets, needs `forget('name')`. Run it once the old workers are gone, or one of them can write the old labels back first. Until then the new workers' values are dropped.
+- A process that was refused starts recording again within a minute of `forget()`.
+- `replace()` is not refused, because it replaces every series of the gauge. It can change labels without `forget()`.
+- Changed help text appears after `forget()`.
 - Changing a metric's type under the same name exports it twice, which Prometheus rejects. Forget the metric after the rollout.
-- Changing `default_labels` affects every metric; use `wipe()`.
+- Changing the names in `default_labels` refuses every metric until `wipe()`. Changing only their values needs nothing.
 
 ## Defining metrics
 
@@ -94,6 +98,8 @@ $metrics->histogram('checkout_seconds', 'Checkout duration', ['method'], [0.1, 0
 ```
 
 Arguments are `name`, `help`, `labels`; `histogram()` takes optional buckets as the fourth argument, falling back to `histogram_buckets`. Buckets set for the metric's name in `buckets` win over both.
+
+Defining a name again in the same process returns the first definition. A second definition with another type, labels or buckets is also reported as an error.
 
 Each call returns a `Definition`. `definition($name)` and `definitions()` return what has been defined in this process.
 
@@ -211,7 +217,7 @@ Two apps write to the same series when they use the same:
 
 Each app defines the metrics it writes. For a metric both apps write, such as `orders_total{state}`, each app increments its own states and Prometheus sees one metric.
 
-Every app must use the same default label names for a shared metric. If they differ, mismatched series render as `# Error` comment lines, and if one app has no labels at all its writes can make the other's series render without labels. Default label values can differ, which is how an `app` label tells the apps apart.
+Every app must use the same label names, default label names and buckets for a shared metric. The app that writes it first sets them, and writes from an app that differs are refused. Default label values can differ, which is how an `app` label tells the apps apart.
 
 `wipe()` clears every app on the prefix. Use a different prefix for metrics that should stay separate.
 

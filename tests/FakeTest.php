@@ -133,4 +133,22 @@ class FakeTest extends TestCase
         $this->expectException(AssertionFailedError::class);
         $metrics->assertIncremented('x', ['flag' => false]);
     }
+
+    public function test_fake_keeps_the_first_definition(): void
+    {
+        $metrics = $this->registry(['strict' => false, 'report' => fn () => null]);
+        $metrics->fake();
+        $first = $metrics->counter('jobs', 'Jobs', ['status']);
+        $this->assertSame($first, $metrics->counter('jobs', 'Jobs', ['status']));
+
+        try {
+            $metrics->counter('jobs', 'Jobs', ['queue']);
+            $this->fail('Expected a MetricsException.');
+        } catch (MetricsException $e) {
+            $this->assertSame('Metric [jobs] is already defined differently.', $e->getMessage());
+        }
+
+        $metrics->inc('jobs', ['status' => 'ok']);
+        $metrics->assertIncremented('jobs', ['status' => 'ok'], 1);
+    }
 }

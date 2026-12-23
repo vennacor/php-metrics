@@ -2,6 +2,8 @@
 
 namespace Vennacor\Metrics\Tests;
 
+use Vennacor\Metrics\MetricsException;
+
 class ExpositionTest extends TestCase
 {
     public function test_render_matches_expected_text(): void
@@ -46,7 +48,7 @@ class ExpositionTest extends TestCase
         $this->assertStringContainsString('app_jobs{environment="testing"} 1', $this->registry()->render());
     }
 
-    public function test_mismatched_default_labels_render_as_error_comments_without_breaking_the_scrape(): void
+    public function test_a_writer_with_other_default_labels_is_refused(): void
     {
         $a = $this->registry(['default_labels' => []]);
         $b = $this->registry(['default_labels' => ['environment' => 'testing']]);
@@ -55,11 +57,31 @@ class ExpositionTest extends TestCase
             $r->counter('other', 'Other');
         }
         $a->inc('shared');
-        $b->inc('shared');
+
+        try {
+            $b->inc('shared');
+            $this->fail('Expected a MetricsException.');
+        } catch (MetricsException) {
+        }
         $b->inc('other');
 
         $text = $b->render();
+        $this->assertStringContainsString("\napp_shared 1\n", $text);
+        $this->assertStringContainsString('app_other{environment="testing"} 1', $text);
+    }
+
+    public function test_stored_rows_of_another_length_render_as_error_comments_without_breaking_the_scrape(): void
+    {
+        $m = $this->registry();
+        $m->counter('shared', 'Shared');
+        $m->counter('other', 'Other');
+        $m->inc('shared');
+        $m->inc('other');
+        $this->client('predis')->hset('{metrics:}:counter:app_shared', '[]', '1');
+
+        $text = $m->render();
         $this->assertStringContainsString('# Error', $text);
+        $this->assertStringContainsString('app_shared{environment="testing"} 1', $text);
         $this->assertStringContainsString('app_other{environment="testing"} 1', $text);
     }
 

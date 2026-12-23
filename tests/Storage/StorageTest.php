@@ -9,6 +9,7 @@ use Prometheus\Histogram;
 use Prometheus\RenderTextFormat;
 use Prometheus\Storage\Adapter;
 use Vennacor\Metrics\Definition;
+use Vennacor\Metrics\Registry;
 use Vennacor\Metrics\Storage\Storage;
 use Vennacor\Metrics\Storage\StorageFactory;
 use Vennacor\Metrics\Tests\TestCase;
@@ -374,5 +375,147 @@ class StorageTest extends TestCase
         $this->client('predis')->hset('{metrics:}:histogram:app_h', '{"b":0.10000000000000001,"labelValues":[]}', '100');
 
         $this->assertSame('app_h_bucket{le="0.1"} 0', $this->lines($registry->render(), 'app_h_bucket')[0]);
+    }
+
+    /** @param array<string, mixed> $config */
+    private function lenient(string $client, array &$reported, array $config = []): Registry
+    {
+        return $this->registry(['strict' => false, 'report' => function (\Throwable $e) use (&$reported) {
+            $reported[] = $e->getMessage();
+        }] + $config, $client);
+    }
+
+    /** @return array{0: array<string, string>, 1: list<string>, 2: ?string} */
+    private function stored(string $type, string $name): array
+    {
+        $redis = $this->client('predis');
+
+        return [
+            $redis->hgetall("{metrics:}:{$type}:{$name}"),
+            $redis->smembers("{metrics:}{$type}_METRIC_KEYS"),
+            $redis->zrange("{metrics:}series:{$name}", 0, -1, ['withscores' => true]),
+        ];
+    }
+
+    private const REFUSED = 'is stored with different labels or buckets. Call forget() to change them.';
+
+    #[DataProvider('clients')]
+    public function test_a_writer_with_other_labels_is_refused_until_forget(string $client): void
+    {
+        $now = 1000;
+        $reported = [];
+        $old = $this->registry(kind: $client);
+        $old->counter('c', 'C', ['a']);
+        $old->inc('c', ['a' => 'x']);
+
+        $new = $this->lenient($client, $reported, ['clock' => function () use (&$now) {
+            return $now;
+        }]);
+        $new->counter('c', 'C', ['a', 'b']);
+        $before = $old->render();
+        $new->inc('c', ['a' => 'x', 'b' => 'y']);
+        $new->inc('c', ['a' => 'z', 'b' => 'y']);
+
+        $this->assertSame($before, $old->render());
+        $this->assertSame(['Metric [c] '.self::REFUSED], $reported);
+
+        $old->forget('c');
+        $new->inc('c', ['a' => 'untried', 'b' => 'y']);
+        $this->assertStringNotContainsString('app_c', $old->render());
+
+        $now += 61;
+        $new->inc('c', ['a' => 'x', 'b' => 'y']);
+        $this->assertStringContainsString('app_c{a="x",b="y",environment="testing"} 1', $old->render());
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_writer_with_other_buckets_changes_no_key(string $client): void
+    {
+        $reported = [];
+        $old = $this->registry(kind: $client);
+        $old->histogram('h', 'H', [], [1, 5]);
+        $old->observe('h', 3);
+        $before = $this->stored('histogram', 'app_h');
+
+        $new = $this->lenient($client, $reported);
+        $new->histogram('h', 'H', [], [1, 6]);
+        $new->observe('h', 3);
+
+        $this->assertSame(['Metric [h] '.self::REFUSED], $reported);
+        $this->assertSame($before, $this->stored('histogram', 'app_h'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_bounds_are_compared_with_every_digit(string $client): void
+    {
+        $old = $this->registry(kind: $client);
+        $old->histogram('h', 'H', [], [0.1]);
+        $old->observe('h', 3);
+
+        $new = $this->registry(kind: $client);
+        $new->histogram('h', 'H', [], [0.10000000000000002]);
+
+        $this->expectExceptionMessage('Metric [h] '.self::REFUSED);
+        $new->observe('h', 3);
+    }
+
+    #[DataProvider('clients')]
+    public function test_the_same_schema_spelled_another_way_is_accepted_and_kept(string $client): void
+    {
+        $registry = $this->registry(kind: $client);
+        $registry->histogram('h', 'H', ['a'], [1, 5]);
+        $meta = '{"buckets":[1.0,5.0],"labelNames":["a","environment"],"type":"histogram","help":"theirs","name":"app_h"}';
+        $this->client('predis')->hset('{metrics:}:histogram:app_h', '__meta', $meta);
+
+        $registry->observe('h', 3, ['a' => 'x']);
+
+        $this->assertSame($meta, $this->client('predis')->hget('{metrics:}:histogram:app_h', '__meta'));
+        $this->assertSame('1', $this->client('predis')->hget('{metrics:}:histogram:app_h', '{"b":5,"labelValues":["x","testing"]}'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_changed_help_text_still_records(string $client): void
+    {
+        foreach (['First', 'Second'] as $help) {
+            $registry = $this->registry(kind: $client);
+            $registry->counter('c', $help);
+            $registry->inc('c');
+        }
+
+        $rendered = $registry->render();
+        $this->assertStringContainsString('# HELP app_c First', $rendered);
+        $this->assertStringContainsString('app_c{environment="testing"} 2', $rendered);
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_conflict_is_reported_before_the_series_limit(string $client): void
+    {
+        $reported = [];
+        $old = $this->registry(['max_series' => 1], $client);
+        $old->counter('c', 'C', ['a']);
+        $old->inc('c', ['a' => 'x']);
+
+        $new = $this->lenient($client, $reported, ['max_series' => 1]);
+        $new->counter('c', 'C', ['b']);
+        $new->inc('c', ['b' => 'y']);
+
+        $this->assertSame(['Metric [c] '.self::REFUSED], $reported);
+    }
+
+    #[DataProvider('clients')]
+    public function test_replace_changes_the_labels_and_then_refuses_the_old_writer(string $client): void
+    {
+        $old = $this->registry(kind: $client);
+        $old->gauge('g', 'G', ['a']);
+        $old->replace('g', [[1, ['a' => 'x']]]);
+
+        $new = $this->registry(kind: $client);
+        $new->gauge('g', 'G', ['b']);
+        $new->replace('g', [[2, ['b' => 'y']]]);
+
+        $this->assertSame(['app_g{b="y",environment="testing"} 2'], $this->lines($new->render(), 'app_g'));
+
+        $this->expectExceptionMessage('Metric [g] '.self::REFUSED);
+        $old->set('g', 3, ['a' => 'x']);
     }
 }
