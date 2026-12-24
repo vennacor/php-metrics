@@ -38,7 +38,10 @@ final class DirectRecorder implements Recorder
 
     public function replace(Definition $d, array $rows): void
     {
-        $this->guard->run(fn () => $this->storage()->replaceGauge($d->data([], 0), $rows));
+        $this->guard->run(function () use ($d, $rows) {
+            $this->storage()->replaceGauge($d->data([], 0), $rows);
+            unset($this->rejected[$d->name]);
+        });
     }
 
     /**
@@ -57,7 +60,7 @@ final class DirectRecorder implements Recorder
         $dropped = [];
 
         foreach ($writes as $i => [$d, $labelValues]) {
-            if ($e = $this->rejected[$this->key($d, $labelValues)] ?? null) {
+            if ($e = $this->rejected[$d->name] ?? $this->rejected[$this->key($d, $labelValues)] ?? null) {
                 $dropped[] = $e;
                 unset($writes[$i]);
             }
@@ -71,10 +74,15 @@ final class DirectRecorder implements Recorder
         ))) : [];
 
         foreach ((array) $results as $i => $result) {
+            [$d, $labelValues] = $writes[$i];
+
             if ($result === 0) {
-                [$d, $labelValues] = $writes[$i];
                 $dropped[] = $this->rejected[$this->key($d, $labelValues)] = new MetricsException(
                     "Metric [{$this->shortName($d)}] reached its limit of {$this->limit($d)} series, so new label combinations are dropped."
+                );
+            } elseif ($result === -1) {
+                $dropped[] = $this->rejected[$d->name] = new MetricsException(
+                    "Metric [{$this->shortName($d)}] is stored with different labels or buckets. Call forget() to change them."
                 );
             }
         }

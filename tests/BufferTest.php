@@ -192,4 +192,40 @@ class BufferTest extends TestCase
 
         $this->assertSame(2, substr_count($this->rendered($metrics), "\napp_c{"));
     }
+
+    public function test_a_conflict_does_not_drop_the_rest_of_the_batch(): void
+    {
+        $first = $this->buffered();
+        $first->counter('c', 'C', ['a']);
+        $first->inc('c', ['a' => 'x']);
+        $first->flush();
+
+        $second = $this->buffered(['strict' => false]);
+        $second->counter('c', 'C', ['b']);
+        $second->counter('d', 'D');
+        $second->inc('c', ['b' => 'y']);
+        $second->inc('c', ['b' => 'z']);
+        $second->inc('d');
+        $second->flush();
+
+        $this->assertCount(1, $this->reported);
+        $out = $this->rendered($second);
+        $this->assertStringContainsString('app_c{a="x"} 1', $out);
+        $this->assertStringContainsString('app_d 1', $out);
+        $this->assertSame(1, substr_count($out, "\napp_c{"));
+    }
+
+    public function test_a_replaced_definition_does_not_join_a_buffered_write_under_the_old_labels(): void
+    {
+        $metrics = $this->buffered(['strict' => false]);
+        $metrics->histogram('h', 'H', ['route'], [1]);
+        $metrics->observe('h', 0.5, ['route' => 'x']);
+        $metrics->replaceDefinition('histogram', 'h', 'H', ['endpoint'], [1]);
+        $metrics->observe('h', 0.5, ['endpoint' => 'x']);
+        $metrics->flush();
+
+        $this->assertCount(1, $this->reported);
+        $this->assertSame('Metric [h] is stored with different labels or buckets. Call forget() to change them.', $this->reported[0]->getMessage());
+        $this->assertStringContainsString('app_h_count{route="x"} 1', $this->rendered($metrics));
+    }
 }

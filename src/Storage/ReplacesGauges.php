@@ -38,12 +38,23 @@ trait ReplacesGauges
         }
 
         return $this->script(<<<'LUA'
+local stored = redis.call('HGET', KEYS[1], '__meta')
+if stored and stored ~= ARGV[8] then
+    local ok, old = pcall(cjson.decode, stored)
+    if not ok or type(old) ~= 'table' then return -1 end
+    local new = cjson.decode(ARGV[8])
+    for _, field in ipairs({'labelNames', 'buckets'}) do
+        local a, b = type(old[field]) == 'table' and old[field] or {}, new[field] or {}
+        if #a ~= #b then return -1 end
+        for i = 1, #a do if a[i] ~= b[i] then return -1 end end
+    end
+end
 local limit = tonumber(ARGV[1])
 if limit > 0 and not redis.call('ZSCORE', KEYS[3], ARGV[3]) and redis.call('ZCARD', KEYS[3]) >= limit then return 0 end
 redis.call('ZADD', KEYS[3], ARGV[2], ARGV[3])
 redis.call(ARGV[4], KEYS[1], ARGV[5], ARGV[6])
 if ARGV[7] ~= '' then redis.call('HINCRBY', KEYS[1], ARGV[7], 1) end
-redis.call('HSET', KEYS[1], '__meta', ARGV[8])
+redis.call('HSETNX', KEYS[1], '__meta', ARGV[8])
 redis.call('SADD', KEYS[2], KEYS[1])
 return 1
 LUA, [

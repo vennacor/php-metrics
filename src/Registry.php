@@ -72,6 +72,17 @@ final class Registry
         return $this->define(Histogram::TYPE, $name, $help, $labels, $this->settings->buckets($name) ?? $buckets ?? $this->settings->histogramBuckets()) ?? $this->dropped(Histogram::TYPE);
     }
 
+    /**
+     * @internal call before the metric is recorded, with resolved buckets
+     *
+     * @param  list<string>  $labels
+     * @param  ?list<float>  $buckets
+     */
+    public function replaceDefinition(string $type, string $name, string $help, array $labels, ?array $buckets = null): Definition
+    {
+        return $this->define($type, $name, $help, $labels, $buckets, true) ?? $this->dropped($type);
+    }
+
     /** @param  array<string, mixed>  $labels */
     public function inc(string $name, array $labels = [], float $by = 1): void
     {
@@ -266,15 +277,27 @@ final class Registry
     }
 
     /** @param  ?list<float>  $buckets */
-    private function define(string $type, string $name, string $help, array $labels, ?array $buckets = null): ?Definition
+    private function define(string $type, string $name, string $help, array $labels, ?array $buckets = null, bool $replace = false): ?Definition
     {
         try {
-            return $this->definitions[$name] = Definition::make($type, $this->settings->namespace(), $name, $help, $labels, $this->settings->defaultLabels(), $buckets);
+            $new = Definition::make($type, $this->settings->namespace(), $name, $help, $labels, $this->settings->defaultLabels(), $buckets);
         } catch (MetricsException $e) {
             $this->fail($e);
 
             return null;
         }
+
+        $first = $this->definitions[$name] ?? null;
+
+        if ($replace || $first === null) {
+            return $this->definitions[$name] = $new;
+        }
+
+        if ([$first->type, $first->labelNames, $first->buckets] !== [$new->type, $new->labelNames, $new->buckets]) {
+            $this->fail(new MetricsException("Metric [{$name}] is already defined differently."));
+        }
+
+        return $first;
     }
 
     private function dropped(string $type): Definition

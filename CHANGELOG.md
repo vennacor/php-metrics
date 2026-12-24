@@ -6,10 +6,13 @@
 
 - Every number written to Redis has one spelling, whatever the client, the argument type and the `precision` and `serialize_precision` settings are. Bucket bounds are floats, so `1` and `1.0` are the same bucket, and values keep every digit.
 - The `le` label and gauge values print `1.0e-7` instead of `1.0E-7`, and a gauge set to `-0.0` prints `0` instead of `-0`.
+- The first definition of a metric wins. Defining a name again in one process returns the first definition, and reports an error if type, labels or buckets differ.
+- A write whose label names or buckets differ from the stored ones is dropped and reported. Call `forget()` to change them. `replace()` is not affected.
 
 ### Upgrading
 
 - Stores written by earlier release candidates are wiped once with `wipe()`, after the last old worker has stopped.
+- A label or bucket change now needs `forget('name')` once the old workers are gone. Changing the names in `default_labels` needs `wipe()`.
 
 ## [1.0.0-rc.2] - 2026-12-20
 
