@@ -144,7 +144,7 @@ class WriteCasesTest extends TestCase
 
             return match (true) {
                 is_array($value) => array_map($sort, $value),
-                is_int($value) => (float) $value,
+                is_int($value), is_float($value) => $value + 0.0,
                 default => $value,
             };
         };

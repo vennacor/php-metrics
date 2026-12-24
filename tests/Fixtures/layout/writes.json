@@ -44,7 +44,7 @@
     "now": 1700000000,
     "before": [],
     "steps": [
-      {"writer": 1, "op": "counter", "name": "texts_total", "help": "Texts", "labels": ["text"]},
+      {"writer": 1, "op": "counter", "name": "texts_total", "help": "Back\\slash\nline", "labels": ["text"]},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "a/b"}, "value": 1},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "\""}, "value": 1},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "\\"}, "value": 1},
@@ -52,7 +52,9 @@
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "é"}, "value": 1},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "日本"}, "value": 1},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "😀"}, "value": 1},
-      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "\u007f"}, "value": 1}
+      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "\u007f"}, "value": 1},
+      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "<>&"}, "value": 1},
+      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "\t\b\f\r\u0001\u001f"}, "value": 1}
     ],
     "store": {
       "{metrics:}layout": "1",
@@ -65,10 +67,12 @@
         "[\"\\u00e9\"]": 1700000000,
         "[\"\\u65e5\\u672c\"]": 1700000000,
         "[\"\\ud83d\\ude00\"]": 1700000000,
-        "[\"\u007f\"]": 1700000000
+        "[\"\u007f\"]": 1700000000,
+        "[\"<>&\"]": 1700000000,
+        "[\"\\t\\b\\f\\r\\u0001\\u001f\"]": 1700000000
       },
       "{metrics:}:counter:app_texts_total": {
-        "__meta": {"name": "app_texts_total", "help": "Texts", "type": "counter", "labelNames": ["text"]},
+        "__meta": {"name": "app_texts_total", "help": "Back\\\\slash\\nline", "type": "counter", "labelNames": ["text"]},
         "[\"a\\/b\"]": "1",
         "[\"\\\"\"]": "1",
         "[\"\\\\\"]": "1",
@@ -76,7 +80,9 @@
         "[\"\\u00e9\"]": "1",
         "[\"\\u65e5\\u672c\"]": "1",
         "[\"\\ud83d\\ude00\"]": "1",
-        "[\"\u007f\"]": "1"
+        "[\"\u007f\"]": "1",
+        "[\"<>&\"]": "1",
+        "[\"\\t\\b\\f\\r\\u0001\\u001f\"]": "1"
       }
     }
   },
@@ -88,15 +94,44 @@
     "steps": [
       {"writer": 1, "op": "counter", "name": "texts_total", "help": "Texts", "labels": ["text"]},
       {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 and more"}, "value": 1},
-      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 and other text"}, "value": 1}
+      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 and other text"}, "value": 1},
+      {"writer": 1, "op": "inc", "name": "texts_total", "labels": {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae\u0301 and more"}, "value": 1}
     ],
     "store": {
       "{metrics:}layout": "1",
       "{metrics:}counter_METRIC_KEYS": ["{metrics:}:counter:app_texts_total"],
-      "{metrics:}series:app_texts_total": {"[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\ud83d\\ude00\"]": 1700000000},
+      "{metrics:}series:app_texts_total": {
+        "[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\ud83d\\ude00\"]": 1700000000,
+        "[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae\"]": 1700000000
+      },
       "{metrics:}:counter:app_texts_total": {
         "__meta": {"name": "app_texts_total", "help": "Texts", "type": "counter", "labelNames": ["text"]},
-        "[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\ud83d\\ude00\"]": "2"
+        "[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\ud83d\\ude00\"]": "2",
+        "[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae\"]": "1"
+      }
+    }
+  },
+  {
+    "name": "counter_existing_series",
+    "settings": {"namespace": "app", "prefix": "metrics:", "default_labels": {}, "max_series": 1000},
+    "now": 1700000000,
+    "before": [
+      ["SADD", "{metrics:}counter_METRIC_KEYS", "{metrics:}:counter:app_jobs_total"],
+      ["ZADD", "{metrics:}series:app_jobs_total", "1600000000", "[\"a\"]", "1600000000", "[\"b\"]"],
+      ["HSET", "{metrics:}:counter:app_jobs_total", "__meta", "{\"name\":\"app_jobs_total\",\"help\":\"Jobs\",\"type\":\"counter\",\"labelNames\":[\"queue\"]}", "[\"a\"]", "2", "[\"b\"]", "5"]
+    ],
+    "steps": [
+      {"writer": 1, "op": "counter", "name": "jobs_total", "help": "Jobs", "labels": ["queue"]},
+      {"writer": 1, "op": "inc", "name": "jobs_total", "labels": {"queue": "a"}, "value": 1}
+    ],
+    "store": {
+      "{metrics:}layout": "1",
+      "{metrics:}counter_METRIC_KEYS": ["{metrics:}:counter:app_jobs_total"],
+      "{metrics:}series:app_jobs_total": {"[\"a\"]": 1700000000, "[\"b\"]": 1600000000},
+      "{metrics:}:counter:app_jobs_total": {
+        "__meta": {"name": "app_jobs_total", "help": "Jobs", "type": "counter", "labelNames": ["queue"]},
+        "[\"a\"]": "3",
+        "[\"b\"]": "5"
       }
     }
   },
