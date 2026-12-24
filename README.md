@@ -72,7 +72,7 @@ Exported names are `<namespace>_<name>`. Counters get no `_total` suffix, which 
 
 Use one prefix per PHP process. The storage keeps the Redis prefix in a static, so two registries with different prefixes in one process share the last one set.
 
-The Redis client must not use a phpredis `serializer` or `compression` option; they corrupt the values promphp stores. Use a dedicated Redis connection with short timeouts so a slow Redis cannot hold up a request. Reads and writes both run Lua scripts, so a Redis user with restricted commands needs `EVAL` and `GET`, even if it only calls `render()`.
+The Redis client must not use a phpredis `serializer` or `compression` option; they corrupt the values promphp stores. Use a dedicated Redis connection with short timeouts so a slow Redis cannot hold up a request. Reads and writes both run Lua scripts, so a Redis user with restricted commands needs `EVAL` and `GET`, even if it only calls `render()`. On Redis 7 and later its key pattern must also allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. The user still cannot write if it has no write commands.
 
 For Redis Cluster, pass a `\RedisCluster` or a Predis client configured for the cluster. Keys are named `{<prefix>}...`, with any braces removed from the prefix and `metrics` used for an empty one, so all metrics under a prefix hash to one slot: the cluster gives failover, not sharding of metrics.
 
@@ -172,6 +172,8 @@ By default every call writes to Redis immediately. Set `'buffer' => true` to agg
 A long-running process, such as a queue worker or a daemon, does not shut down between units of work. Call `$metrics->flush()` at the end of each one.
 
 The package does not call `fastcgi_finish_request()`. If you want the flush to happen after the response is sent, call it yourself before shutdown.
+
+Labels or buckets that differ from the stored ones, and the series limit, are checked in Redis, so with buffering they come up at the flush, not at the call that recorded the value. They are then reported, even when `strict` is on. The exception is a call that fills the buffer: it flushes by itself, and with `strict` on it throws the first of these errors, whichever metric it is about.
 
 A process that crashes loses its unflushed values. That is the trade-off for fewer Redis round trips.
 

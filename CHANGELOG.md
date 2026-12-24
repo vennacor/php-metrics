@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-24
+
 ### Added
 
 - The Redis layout has a version, held in the `{<prefix>}layout` key. It is `1`, and a store without the key is version 1. On any other value, writes and `replace()` change nothing and report it, and `render()`, `prune()` and `forget()` throw `MetricsException`. `wipe()` still works. The [layout document](https://github.com/vennacor/metrics-spec/blob/main/redis-layout.md) is in metrics-spec.
@@ -16,8 +18,8 @@
 
 ### Upgrading
 
+- Before deploying, check the permissions of any Redis user that only reads metrics. `render()` now runs a Lua script, so the user also needs `EVAL` and `GET`. On Redis 7 and later its key pattern must allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. The user still cannot write if it has no write commands.
 - Stores written by earlier release candidates are wiped once with `wipe()`, after the last old worker has stopped.
-- `render()` now runs a Lua script, so a Redis user that only reads metrics needs permission for `EVAL` and `GET` as well.
 - A label or bucket change now needs `forget('name')` once the old workers are gone. Changing the names in `default_labels` needs `wipe()`.
 
 ## [1.0.0-rc.2] - 2026-12-20
