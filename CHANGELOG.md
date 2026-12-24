@@ -18,7 +18,7 @@
 
 ### Upgrading
 
-- Before deploying, check the permissions of any Redis user that only reads metrics. `render()` now runs a Lua script, so the user also needs `EVAL` and `GET`. On Redis 7 and later its key pattern must allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. The user still cannot write if it has no write commands.
+- Before deploying, check the permissions of any Redis user that only reads metrics. `render()` now runs a Lua script, so the user also needs `EVAL` and `GET`. On Redis 7 and later its key pattern must allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. If the client has its own key prefix, put it before the brace. The user still cannot write if it has no write commands.
 - Stores written by earlier release candidates are wiped once with `wipe()`, after the last old worker has stopped.
 - A label or bucket change now needs `forget('name')` once the old workers are gone. Changing the names in `default_labels` needs `wipe()`.
 

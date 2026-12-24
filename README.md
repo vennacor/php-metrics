@@ -72,7 +72,7 @@ Exported names are `<namespace>_<name>`. Counters get no `_total` suffix, which 
 
 Use one prefix per PHP process. The storage keeps the Redis prefix in a static, so two registries with different prefixes in one process share the last one set.
 
-The Redis client must not use a phpredis `serializer` or `compression` option; they corrupt the values promphp stores. Use a dedicated Redis connection with short timeouts so a slow Redis cannot hold up a request. Reads and writes both run Lua scripts, so a Redis user with restricted commands needs `EVAL` and `GET`, even if it only calls `render()`. On Redis 7 and later its key pattern must also allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. The user still cannot write if it has no write commands.
+The Redis client must not use a phpredis `serializer` or `compression` option; they corrupt the values promphp stores. Use a dedicated Redis connection with short timeouts so a slow Redis cannot hold up a request. Reads and writes both run Lua scripts, so a Redis user with restricted commands needs `EVAL` and `GET`, even if it only calls `render()`. On Redis 7 and later its key pattern must also allow reading and writing (`~{<prefix>}*`, not `%R~{<prefix>}*`), because Redis counts every key passed to `EVAL` as written. If the client has its own key prefix, put it before the brace. The user still cannot write if it has no write commands.
 
 For Redis Cluster, pass a `\RedisCluster` or a Predis client configured for the cluster. Keys are named `{<prefix>}...`, with any braces removed from the prefix and `metrics` used for an empty one, so all metrics under a prefix hash to one slot: the cluster gives failover, not sharding of metrics.
 
