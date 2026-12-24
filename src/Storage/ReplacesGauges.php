@@ -6,6 +6,7 @@ use Prometheus\Counter;
 use Prometheus\Gauge;
 use Prometheus\Histogram;
 use Prometheus\MetricFamilySamples;
+use Vennacor\Metrics\Number;
 
 /** @internal */
 trait ReplacesGauges
@@ -17,19 +18,24 @@ trait ReplacesGauges
 
         if ($data['type'] === Histogram::TYPE) {
             $data['command'] = self::COMMAND_INCREMENT_FLOAT;
-            $le = '+Inf';
+            $le = '"+Inf"';
             foreach ($data['buckets'] as $upper) {
                 if ($data['value'] <= $upper) {
-                    $le = $upper;
+                    $le = Number::encode($upper);
                     break;
                 }
             }
-            $bucket = json_encode(['b' => $le, 'labelValues' => $data['labelValues']]);
+            $bucket = '{"b":'.$le.',"labelValues":'.$field.'}';
             $valueField = json_encode(['b' => 'sum', 'labelValues' => $data['labelValues']]);
         }
 
         $meta = $data;
-        unset($meta['value'], $meta['labelValues'], $meta['command']);
+        unset($meta['value'], $meta['labelValues'], $meta['command'], $meta['buckets']);
+        $meta = json_encode($meta);
+
+        if ($data['type'] === Histogram::TYPE) {
+            $meta = substr($meta, 0, -1).',"buckets":['.implode(',', array_map(Number::encode(...), $data['buckets'])).']}';
+        }
 
         return $this->script(<<<'LUA'
 local limit = tonumber(ARGV[1])
@@ -44,7 +50,7 @@ LUA, [
             $this->toMetricKey($data),
             self::$prefix.$data['type'].self::PROMETHEUS_METRIC_KEYS_SUFFIX,
             $this->seriesKey($data['name']),
-        ], [$limit, $now, $field, $this->getRedisCommand($data['command']), $valueField, $data['value'], $bucket, json_encode($meta)]);
+        ], [$limit, $now, $field, $this->getRedisCommand($data['command']), $valueField, Number::encode($data['value']), $bucket, $meta]);
     }
 
     public function prune(int $before): int
@@ -177,15 +183,17 @@ LUA, [
                     $this->throwMetricJsonException($key);
                 }
                 $id = serialize($d['labelValues']);
-                $values[$id][json_encode($d['b'])] = $value;
+                $le = substr((string) $field, 5, strpos((string) $field, ',"labelValues":') - 5);
+                $values[$id][$le] = $value;
                 if ($d['b'] != 'sum') {
                     $labels[$id] ??= $d['labelValues'];
                 }
             }
             unset($raw);
 
+            $family['buckets'] = array_map(Number::encode(...), $family['buckets']);
+            $buckets = [...$family['buckets'], '"+Inf"'];
             $family['buckets'][] = '+Inf';
-            $buckets = array_map(fn ($bucket) => json_encode($bucket), $family['buckets']);
             $labels = array_values($labels);
             sort($labels);
             $series = [];
@@ -282,7 +290,7 @@ LUA,
         ];
         foreach ($rows as [$labelValues, $value]) {
             $args[] = json_encode($labelValues);
-            $args[] = $value;
+            $args[] = Number::encode($value);
         }
 
         $this->redis->eval(

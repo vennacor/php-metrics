@@ -27,7 +27,7 @@ final class Definition
      *
      * @param  list<string>  $labelNames
      * @param  array<string, mixed>  $defaultLabels
-     * @param  ?list<float>  $buckets
+     * @param  ?array<mixed>  $buckets
      */
     public static function make(string $type, string $namespace, string $name, string $help, array $labelNames, array $defaultLabels, ?array $buckets = null): self
     {
@@ -54,9 +54,14 @@ final class Definition
             }
 
             $buckets ??= Histogram::getDefaultBuckets();
+            if (array_filter($buckets, fn ($b) => ! is_numeric($b))) {
+                throw new MetricsException("Histogram [{$fullName}] buckets must be numbers.");
+            }
+
+            $buckets = array_map(floatval(...), array_values($buckets));
             $sorted = array_values(array_unique($buckets, SORT_NUMERIC));
             sort($sorted);
-            if ($buckets === [] || $sorted !== array_values($buckets) || array_filter($buckets, fn ($b) => ! is_finite((float) $b))) {
+            if ($buckets === [] || $sorted !== $buckets || array_filter($buckets, fn ($b) => ! is_finite($b))) {
                 throw new MetricsException("Histogram [{$fullName}] buckets must be non-empty, finite and strictly ascending.");
             }
         }

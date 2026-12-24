@@ -280,4 +280,99 @@ class StorageTest extends TestCase
         $this->assertSame([], $connection->smembers('{metrics:}'.Counter::TYPE.'_METRIC_KEYS'));
         $this->assertSame([], $connection->smembers('{metrics:}'.Histogram::TYPE.'_METRIC_KEYS'));
     }
+
+    private function lines(string $rendered, string $name): array
+    {
+        return array_values(preg_grep('/^'.$name.'[{ ]/', explode("\n", $rendered)));
+    }
+
+    #[DataProvider('clients')]
+    public function test_int_and_float_bounds_share_one_bucket(string $client): void
+    {
+        foreach ([100000000000000000, 1e17] as $upper) {
+            $registry = $this->registry(kind: $client);
+            $registry->histogram('h', 'help', [], [0.1, $upper]);
+            $registry->observe('h', 0.05);
+            $registry->observe('h', 5);
+        }
+
+        $this->assertSame([
+            'app_h_bucket{environment="testing",le="0.1"} 2',
+            'app_h_bucket{environment="testing",le="1.0e+17"} 4',
+            'app_h_bucket{environment="testing",le="+Inf"} 4',
+        ], $this->lines($registry->render(), 'app_h_bucket'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_writer_with_other_ini_settings_shares_fields_and_text(string $client): void
+    {
+        $registry = $this->registry(kind: $client);
+        $registry->histogram('h', 'help', [], [0.1, 1e17]);
+        $registry->observe('h', 0.05);
+        $registry->observe('h', 5);
+
+        $redis = $this->client('predis');
+        $key = '{metrics:}:histogram:app_h';
+        $fields = $redis->hkeys($key);
+        $meta = $redis->hget($key, '__meta');
+        sort($fields);
+
+        $code = 'require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'.<<<'PHP'
+            [, $host, $client] = $argv;
+            if ($client === 'phpredis') {
+                $redis = new Redis;
+                $redis->connect($host, 6379);
+            } else {
+                $redis = new Predis\Client(['host' => $host, 'port' => 6379]);
+            }
+            $m = Vennacor\Metrics\Registry::connect($redis, ['namespace' => 'app', 'prefix' => 'metrics:', 'default_labels' => ['environment' => 'testing'], 'strict' => true]);
+            $m->histogram('h', 'help', [], [0.1, 1e17]);
+            $m->gauge('g', 'help');
+            $m->observe('h', 0.05);
+            $m->observe('h', 5);
+            $m->set('g', 0.1 + 0.2);
+            echo $m->render();
+            PHP;
+        exec(PHP_BINARY.' -d serialize_precision=17 -d precision=6 -r '.escapeshellarg($code).' -- '.escapeshellarg(getenv('REDIS_HOST') ?: 'redis').' '.escapeshellarg($client).' 2>&1', $output, $exit);
+        $this->assertSame(0, $exit, implode("\n", $output));
+
+        $after = $redis->hkeys($key);
+        sort($after);
+        $this->assertSame($fields, $after);
+        $this->assertSame($meta, $redis->hget($key, '__meta'));
+        $this->assertSame('0.30000000000000004', $redis->hget('{metrics:}:gauge:app_g', '["testing"]'));
+
+        $rendered = $registry->render();
+        $this->assertSame([
+            'app_h_bucket{environment="testing",le="0.1"} 2',
+            'app_h_bucket{environment="testing",le="1.0e+17"} 4',
+            'app_h_bucket{environment="testing",le="+Inf"} 4',
+        ], $this->lines($rendered, 'app_h_bucket'));
+        $this->assertSame($rendered, implode("\n", $output)."\n");
+    }
+
+    #[DataProvider('clients')]
+    public function test_gauge_values_keep_every_digit(string $client): void
+    {
+        $registry = $this->registry(kind: $client);
+        $registry->gauge('g', 'help');
+        $registry->gauge('r', 'help');
+        $registry->set('g', 0.1 + 0.2);
+        $registry->replace('r', [[0.1 + 0.2]]);
+
+        $rendered = $registry->render();
+        $this->assertSame(['app_g{environment="testing"} 0.30000000000000004'], $this->lines($rendered, 'app_g'));
+        $this->assertSame(['app_r{environment="testing"} 0.30000000000000004'], $this->lines($rendered, 'app_r'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_another_spelling_of_a_bound_is_not_counted(string $client): void
+    {
+        $registry = $this->registry(['default_labels' => []], $client);
+        $registry->histogram('h', 'help', [], [0.1, 1]);
+        $registry->observe('h', 0.5);
+        $this->client('predis')->hset('{metrics:}:histogram:app_h', '{"b":0.10000000000000001,"labelValues":[]}', '100');
+
+        $this->assertSame('app_h_bucket{le="0.1"} 0', $this->lines($registry->render(), 'app_h_bucket')[0]);
+    }
 }
