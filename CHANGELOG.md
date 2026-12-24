@@ -5,6 +5,7 @@
 ### Added
 
 - The Redis layout has a version, held in the `{<prefix>}layout` key. It is `1`, and a store without the key is version 1. On any other value, writes and `replace()` change nothing and report it, and `render()`, `prune()` and `forget()` throw `MetricsException`. `wipe()` still works. The [layout document](https://github.com/vennacor/metrics-spec/blob/main/redis-layout.md) is in metrics-spec.
+- Shared write cases in metrics-spec say what each recording call must store, and the tests run them.
 
 ### Changed
 
