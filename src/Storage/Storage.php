@@ -17,7 +17,7 @@ interface Storage extends Adapter
 
     /**
      * @param  array<string, mixed>  $data
-     * @return mixed 1 when stored, 0 when over the series limit, -1 when the stored labels or buckets differ
+     * @return mixed 1 when stored, 0 when over the series limit, -1 when the stored labels or buckets differ, [-2, found] when the layout key holds anything but 1
      */
     public function write(array $data, int $limit, int $now): mixed;
 

@@ -68,10 +68,20 @@ final class DirectRecorder implements Recorder
 
         $writes = array_values($writes);
 
-        $results = $writes ? $this->guard->run(fn () => $this->storage()->pipeline(fn () => array_map(
-            fn (array $w) => $this->storage()->write($w[0]->data($w[1], $w[2]) + ['command' => $w[3]], $this->limit($w[0]), $now),
-            $writes,
-        ))) : [];
+        $results = $writes ? $this->guard->run(function () use ($writes, $now) {
+            $results = $this->storage()->pipeline(fn () => array_map(
+                fn (array $w) => $this->storage()->write($w[0]->data($w[1], $w[2]) + ['command' => $w[3]], $this->limit($w[0]), $now),
+                $writes,
+            ));
+
+            foreach ($results as $result) {
+                if (is_array($result)) {
+                    throw MetricsException::unsupportedLayout($result[1]);
+                }
+            }
+
+            return $results;
+        }) : [];
 
         foreach ((array) $results as $i => $result) {
             [$d, $labelValues] = $writes[$i];

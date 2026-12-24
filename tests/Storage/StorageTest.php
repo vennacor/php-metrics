@@ -9,6 +9,7 @@ use Prometheus\Histogram;
 use Prometheus\RenderTextFormat;
 use Prometheus\Storage\Adapter;
 use Vennacor\Metrics\Definition;
+use Vennacor\Metrics\MetricsException;
 use Vennacor\Metrics\Registry;
 use Vennacor\Metrics\Storage\Storage;
 use Vennacor\Metrics\Storage\StorageFactory;
@@ -568,5 +569,201 @@ class StorageTest extends TestCase
 
         $this->assertSame(['Metric [g] '.self::REFUSED], $reported);
         $this->assertSame(['app_g{b="y",environment="testing"} 5'], $this->lines($new->render(), 'app_g'));
+    }
+
+    public static function writeOperations(): array
+    {
+        $cases = [];
+        foreach (['inc', 'set', 'observe', 'replace', 'flush'] as $operation) {
+            foreach (['phpredis', 'predis'] as $client) {
+                $cases["{$operation} {$client}"] = [$operation, $client];
+            }
+        }
+
+        return $cases;
+    }
+
+    public static function unknownLayouts(): array
+    {
+        $cases = [];
+        foreach (['2' => '2', 'empty' => '', 'zero' => '0', 'padded' => '01', 'hash' => null] as $name => $value) {
+            foreach (['phpredis', 'predis'] as $client) {
+                $cases["{$name} {$client}"] = [$client, $value];
+            }
+        }
+
+        return $cases;
+    }
+
+    private function operate(Registry $registry, string $operation): void
+    {
+        $registry->counter('c', 'C', ['a']);
+        $registry->gauge('g', 'G', ['a']);
+        $registry->histogram('h', 'H', ['a'], [1, 5]);
+
+        match ($operation) {
+            'inc' => $registry->inc('c', ['a' => 'x']),
+            'set' => $registry->set('g', 7, ['a' => 'x']),
+            'observe' => $registry->observe('h', 3, ['a' => 'x']),
+            'replace' => $registry->replace('g', [[9, ['a' => 'z']]]),
+            'flush' => [$registry->inc('c', ['a' => 'x']), $registry->inc('c', ['a' => 'y']), $registry->flush()],
+        };
+    }
+
+    /** @return array<string, string> */
+    private function dumps(): array
+    {
+        $redis = $this->client('predis');
+        $dumps = [];
+        foreach ($redis->keys('*') as $key) {
+            $dumps[$key] = $redis->dump($key);
+        }
+        ksort($dumps);
+
+        return $dumps;
+    }
+
+    private function seedUnknownLayout(?string $value): void
+    {
+        foreach (['inc', 'set', 'observe'] as $operation) {
+            $this->operate($this->registry(), $operation);
+        }
+
+        $redis = $this->client('predis');
+        $redis->del('{metrics:}layout');
+        $value === null ? $redis->hset('{metrics:}layout', 'a', '1') : $redis->set('{metrics:}layout', $value);
+    }
+
+    private function refusal(?string $value): string
+    {
+        $found = $value ?? 'WRONGTYPE Operation against a key holding the wrong kind of value';
+
+        return "The store has layout [{$found}], but this version of php-metrics supports only layout [1].";
+    }
+
+    #[DataProvider('writeOperations')]
+    public function test_the_first_write_sets_the_layout_key(string $operation, string $client): void
+    {
+        $this->operate($this->registry(['buffer' => $operation === 'flush'], $client), $operation);
+
+        $this->assertSame('1', $this->client('predis')->get('{metrics:}layout'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_a_refused_schema_or_series_does_not_set_the_layout_key(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->write($this->counterAt('a'), 1, 100);
+        $this->client('predis')->del('{metrics:}layout');
+        $conflicting = Definition::make(Counter::TYPE, 'ns', 'c', 'help', ['b'], [])->data(['x'], 1) + ['command' => Adapter::COMMAND_INCREMENT_FLOAT];
+
+        $this->assertSame(0, $storage->write($this->counterAt('b'), 1, 100));
+        $this->assertSame(-1, $storage->write($conflicting, 1, 100));
+        $this->assertSame(0, $this->client('predis')->exists('{metrics:}layout'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_an_emptied_store_is_rebuilt_by_the_next_write(string $client): void
+    {
+        $registry = $this->registry(kind: $client);
+        $registry->counter('c', 'C');
+        $registry->inc('c');
+        $this->client('predis')->flushdb();
+
+        $registry->inc('c');
+
+        $this->assertSame('1', $this->client('predis')->get('{metrics:}layout'));
+        $this->assertNotNull($this->client('predis')->hget('{metrics:}:counter:app_c', '__meta'));
+        $this->assertStringContainsString('app_c{environment="testing"} 1', $registry->render());
+    }
+
+    #[DataProvider('writeOperations')]
+    public function test_an_unknown_layout_refuses_the_write_and_reports_once(string $operation, string $client): void
+    {
+        $this->seedUnknownLayout('2');
+        $reported = [];
+        $registry = $this->registry(['buffer' => $operation === 'flush', 'report' => function (\Throwable $e) use (&$reported) {
+            $reported[] = $e;
+        }], $client);
+        $before = $this->dumps();
+
+        $this->operate($registry, $operation);
+
+        $this->assertSame($before, $this->dumps());
+        $this->assertCount(1, $reported);
+        $this->assertInstanceOf(MetricsException::class, $reported[0]);
+        $this->assertSame($this->refusal('2'), $reported[0]->getMessage());
+
+        $this->client('predis')->set('{metrics:}layout', '1');
+        $before = $this->dumps();
+        $this->operate($registry, $operation);
+
+        $this->assertSame($before, $this->dumps(), 'recording is paused');
+        $this->assertCount(1, $reported);
+    }
+
+    #[DataProvider('unknownLayouts')]
+    public function test_each_unknown_layout_value_stops_writes_and_reads(string $client, ?string $value): void
+    {
+        $this->seedUnknownLayout($value);
+        $reported = [];
+        $registry = $this->lenient($client, $reported);
+        $before = $this->dumps();
+        $storage = $registry->storage();
+
+        $this->operate($registry, 'inc');
+        $this->assertSame([$this->refusal($value)], $reported);
+
+        foreach ([
+            'render' => fn () => $registry->render(),
+            'families' => fn () => $registry->families(),
+            'collect' => fn () => $storage->collect(),
+            'prune' => fn () => $registry->prune(-60),
+            'forget' => fn () => $registry->forget('c'),
+        ] as $name => $read) {
+            try {
+                $read();
+                $this->fail("{$name} did not throw");
+            } catch (MetricsException $e) {
+                $this->assertSame($this->refusal($value), $e->getMessage(), $name);
+            }
+        }
+
+        $found = $value ?? 'WRONGTYPE Operation against a key holding the wrong kind of value';
+        $this->assertSame([-2, $found], $storage->write($this->counterAt('a'), 0, 100));
+        $this->assertSame($before, $this->dumps());
+
+        $registry->wipe();
+        $this->assertSame([], $this->client('predis')->keys('*'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_wipe_removes_the_layout_key(string $client): void
+    {
+        $storage = $this->storage($client);
+        $storage->write($this->counterAt('a'), 0, 100);
+
+        $storage->wipeStorage();
+
+        $this->assertSame(0, $this->client('predis')->exists('{metrics:}layout'));
+    }
+
+    #[DataProvider('clients')]
+    public function test_the_shared_fixture_store_renders_as_expected(string $client): void
+    {
+        $redis = $this->client('predis');
+        foreach (file(__DIR__.'/../Fixtures/layout/store.jsonl', FILE_IGNORE_NEW_LINES) as $line) {
+            $redis->executeRaw(json_decode($line, flags: JSON_THROW_ON_ERROR));
+        }
+        $this->assertSame(0, $redis->exists('{metrics:}layout'));
+        $this->assertNotEmpty($redis->keys('{metrics:}owners:*'));
+        $this->assertSame(1, $redis->exists('{metrics:}collection_minutes'));
+        $registry = $this->registry(kind: $client);
+
+        $this->assertSame(file_get_contents(__DIR__.'/../Fixtures/layout/expected.txt'), $registry->render());
+
+        $registry->counter('after', 'After');
+        $registry->inc('after');
+        $this->assertSame('1', $redis->get('{metrics:}layout'));
     }
 }
